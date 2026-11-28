@@ -12,7 +12,11 @@ import ProtocolQuestionButton from "@/components/student/ProtocolQuestionButton"
 import { useHighlightTarget } from "@/hooks/useHighlightTarget";
 import { slug } from "@/lib/slug";
 import { ABBR, todayKey } from "@/lib/weekCycle";
-import { supplementsForToday } from "@/lib/supplementsToday";
+import { supplementsForToday, normalizeTiming, timingRank } from "@/lib/supplementsToday";
+import {
+  COPY_BUTTONS, SUPPLEMENT_KIND_ORDER, buildCopyText, groupByKind, parseFormulaActives,
+  resolveSupplementKind, supplementUsageLine,
+} from "@/lib/supplementPurchase";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { PageLoader } from "@/components/ui/PageLoader";
 import PreviewModeBar from "@/components/student/PreviewModeBar";
@@ -181,9 +185,9 @@ export default function Supplements() {
                     <div className="min-w-0 flex-1 space-y-0.5">
                       {g.comboName && <p className="text-[12px] font-semibold text-muted-foreground">{g.comboName}</p>}
                       {g.items.map((it, ii) => (
-                        <p key={ii} className="text-sm text-foreground leading-snug">
-                          <span className="font-semibold">{it.name}</span>
-                          {it.dose && <> — {it.dose}</>}
+                        <p key={ii} className="text-sm text-foreground leading-snug break-words whitespace-pre-wrap">
+                          <span className="font-semibold">{it.alias || it.name}</span>
+                          {(it.usage || it.dose) && <> — {it.usage || it.dose}</>}
                           {it.mealRef && <span className="text-muted-foreground"> · com {it.mealRef}</span>}
                         </p>
                       ))}
@@ -249,69 +253,68 @@ export default function Supplements() {
           const groups = unbound.reduce((acc: Record<string, any[]>, s: any) => {
             const key = s.category === "hormonio_manipulado"
               ? formatFrequency(s.weeklyFrequency)
-              : (s.timing && String(s.timing).trim()) || "Outros";
+              : normalizeTiming(s.timing);
             (acc[key] = acc[key] || []).push(s);
             return acc;
           }, {});
-          const order = ["Ao acordar", "Manhã", "Pré-treino", "Pós-treino", "Tarde", "Noite", "Antes de dormir"];
-          const keys = Object.keys(groups).sort((a, b) => {
-            if (a === "Outros") return 1;
-            if (b === "Outros") return -1;
-            const ia = order.indexOf(a); const ib = order.indexOf(b);
-            if (ia === -1 && ib === -1) return a.localeCompare(b);
-            if (ia === -1) return 1;
-            if (ib === -1) return -1;
-            return ia - ib;
-          });
+          const rank = (k: string) => (k.startsWith("Hormônio/Manipulado") ? 600 : timingRank(k));
+          const keys = Object.keys(groups).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 
-          const renderItem = (s: any, i: number) => (
-            <li
-              key={i}
-              id={`supplement-${slug(s.name)}`}
-              className="border-b border-border/40 last:border-0 pb-2 last:pb-0"
-            >
-              <p className="text-sm text-foreground whitespace-pre-wrap break-words">
-                <span className="text-primary">•</span>{" "}
-                <span className="font-bold">{s.name}</span>
-                {s.dose && <span className="font-bold"> — {s.dose}</span>}
-              </p>
-              {s.notes && (
-                <p className="text-xs text-muted-foreground italic mt-0.5 pl-3 whitespace-pre-wrap break-words">{s.notes}</p>
-              )}
-            </li>
-          );
-
-          // Texto puro da prescrição — para o aluno copiar e cotar/comprar.
-          const itemLine = (s: any) =>
-            `• ${s.name ?? ""}${s.dose ? ` — ${s.dose}` : ""}${s.notes ? ` (${s.notes})` : ""}`;
-
-          // Botões de cópia por categoria de compra — consideram TODOS os
-          // suplementos (soltos e dentro de combos), filtrados apenas pelos
-          // marcados pelo coach como "Incluir na cotação/compra"
-          // (needsPurchase !== false — default true, inclusive itens antigos
-          // sem o campo). A lista principal do aluno acima não é afetada:
-          // os itens desmarcados continuam visíveis normalmente, só não
-          // entram em nenhum botão de cópia.
-          const PURCHASE_META: Record<string, { label: string; button: string }> = {
-            manipulacao:       { label: "Manipulação",       button: "Copiar Manipulação para Cotação" },
-            farmacia:          { label: "Farmácia",          button: "Copiar Farmácia para Compra" },
-            produtos_naturais: { label: "Produtos Naturais", button: "Copiar Produtos Naturais para Compra" },
-            outros:            { label: "Outros",            button: "Copiar Outros" },
+          // Item do checklist: apelido (com "Ver fórmula") ou fórmula completa quebrando linha no mobile;
+          // manipulado mostra "Forma • posologia", pronto/farmácia mostram a dose. Nunca "Outro".
+          const renderItem = (s: any, i: number) => {
+            const alias = typeof s.studentAlias === "string" ? s.studentAlias.trim() : "";
+            const usage = supplementUsageLine(s);
+            const isManip = resolveSupplementKind(s) === "manipulacao";
+            const actives = isManip ? parseFormulaActives(s.name, s.pharmaceuticalForm) : [];
+            const days: string[] = Array.isArray(s.weeklyFrequency) && s.category !== "hormonio_manipulado" ? s.weeklyFrequency : [];
+            return (
+              <li
+                key={i}
+                id={`supplement-${slug(s.name)}`}
+                className="border-b border-border/40 last:border-0 pb-2 last:pb-0"
+              >
+                <p className="text-sm text-foreground whitespace-pre-wrap break-words">
+                  <span className="text-primary">•</span>{" "}
+                  <span className="font-bold">{alias || s.name}</span>
+                  {usage && <span className="font-bold"> — {usage}</span>}
+                </p>
+                {alias && (
+                  <details className="pl-3 mt-0.5 group">
+                    <summary className="text-[11px] text-primary cursor-pointer select-none">Ver fórmula</summary>
+                    <div className="text-xs text-foreground/85 mt-1 break-words whitespace-pre-wrap">
+                      {actives.length > 1
+                        ? actives.map((a, ai) => <p key={ai}>• {a}</p>)
+                        : actives[0] ?? s.name}
+                    </div>
+                  </details>
+                )}
+                {typeof s.mealRef === "string" && s.mealRef.trim() && (
+                  <p className="text-[11px] text-muted-foreground pl-3 mt-0.5">Com {s.mealRef.trim()}</p>
+                )}
+                {days.length > 0 && (
+                  <p className="text-[11px] text-muted-foreground pl-3 mt-0.5">
+                    {days.map((d) => ABBR[String(d)] ?? String(d)).join(", ")}
+                  </p>
+                )}
+                {s.notes && (
+                  <p className="text-xs text-muted-foreground italic mt-0.5 pl-3 whitespace-pre-wrap break-words">{s.notes}</p>
+                )}
+              </li>
+            );
           };
-          const PURCHASE_ORDER = ["manipulacao", "farmacia", "produtos_naturais", "outros"];
-          const purchaseGroups: Record<string, any[]> = {};
-          supplements.forEach((s: any) => {
-            if (s.needsPurchase === false) return;
-            const type = s.purchaseType || "outros";
-            (purchaseGroups[type] = purchaseGroups[type] || []).push(s);
-          });
-          const purchaseTypesWithItems = PURCHASE_ORDER.filter((t) => (purchaseGroups[t] || []).length > 0);
 
-          const copyPurchaseGroup = async (type: string) => {
-            const text = (purchaseGroups[type] || []).map(itemLine).join("\n");
+          // Botões de cópia por tipo (Manipulação · Prontos · Farmácia) — só os grupos com itens.
+          // Consideram TODOS os suplementos (soltos e em combos) marcados "Incluir na cotação/compra"
+          // (needsPurchase !== false; itens antigos sem o campo entram). A lista principal não muda:
+          // os desmarcados continuam visíveis, só não entram em nenhum botão.
+          const purchaseGroups = groupByKind(supplements);
+          const kindsWithItems = SUPPLEMENT_KIND_ORDER.filter((k) => purchaseGroups[k].length > 0);
+
+          const copyKind = async (kind: (typeof SUPPLEMENT_KIND_ORDER)[number]) => {
             try {
-              await navigator.clipboard.writeText(text);
-              toast.success(`Lista de ${PURCHASE_META[type].label} copiada`);
+              await navigator.clipboard.writeText(buildCopyText(kind, purchaseGroups[kind]));
+              toast.success(COPY_BUTTONS[kind].toast);
             } catch {
               toast.error("Não foi possível copiar");
             }
@@ -325,17 +328,17 @@ export default function Supplements() {
               title="Suplementos prescritos"
             >
               <div className="space-y-3">
-                {purchaseTypesWithItems.length > 0 && (
+                {kindsWithItems.length > 0 && (
                   <div className="flex flex-wrap gap-2 pb-1">
-                    {purchaseTypesWithItems.map((t) => (
+                    {kindsWithItems.map((k) => (
                       <Button
-                        key={t}
+                        key={k}
                         size="sm"
                         variant="outline"
                         className="h-8 text-xs"
-                        onClick={() => copyPurchaseGroup(t)}
+                        onClick={() => copyKind(k)}
                       >
-                        <Copy className="w-3.5 h-3.5 mr-1" /> {PURCHASE_META[t].button}
+                        <Copy className="w-3.5 h-3.5 mr-1" /> {COPY_BUTTONS[k].button}
                       </Button>
                     ))}
                   </div>
@@ -358,8 +361,8 @@ export default function Supplements() {
                           >
                             {c.name || "Combo"}
                           </Badge>
-                          {c.timing && (
-                            <span className="text-[11px] text-muted-foreground mt-1">{c.timing}</span>
+                          {normalizeTiming(c.timing) !== "Sem horário" && (
+                            <span className="text-[11px] text-muted-foreground mt-1">{normalizeTiming(c.timing)}</span>
                           )}
                         </div>
                         <span className="text-[11px] text-muted-foreground shrink-0">{items.length} item(ns)</span>

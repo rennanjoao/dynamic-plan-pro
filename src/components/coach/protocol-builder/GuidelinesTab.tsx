@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -14,7 +14,12 @@ import {
 import { ChevronDown, Trash2, Plus, Sparkles, Pill } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { ProtocolPayload, SUPPLEMENT_OBJECTIVES, SUPPLEMENT_PURCHASE_TYPES } from "@/lib/protocolSchema";
+import { ProtocolPayload, SUPPLEMENT_PURCHASE_TYPES } from "@/lib/protocolSchema";
+import {
+  PHARMACEUTICAL_FORMS, QUOTE_QUANTITY_PRESETS, SUPPLEMENT_GOAL_CHIPS,
+  persistedPurchaseType, resolveSupplementKind, supplementGoals, supplementUsageLine,
+  type SupplementKind,
+} from "@/lib/supplementPurchase";
 import { GuidelinesTemplateQuickPicker } from "@/components/coach/GuidelinesTemplateQuickPicker";
 import { ModelsMenu } from "./ModelsMenu";
 
@@ -96,6 +101,70 @@ export function GuidelinesTab({ payload, setPayload, coachId = null, onOpenTempl
   );
 }
 
+// ─── Auxiliares da seção de suplementos ─────────────────────────────────────
+
+/**
+ * Textarea que cresce com o texto (sem scroll horizontal) — para fórmulas longas.
+ * Remede também quando a LARGURA muda (rotação do celular, redimensionar, fonte web carregando):
+ * medir só ao digitar deixava a última linha cortada quando a quebra de linha mudava depois.
+ */
+function AutoGrowTextarea({
+  value, onChange, placeholder, className,
+}: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+  useLayoutEffect(fit, [value, fit]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    void (document as Document & { fonts?: { ready?: Promise<unknown> } }).fonts?.ready?.then(fit);
+    if (typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        fit();
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fit]);
+  return (
+    <Textarea
+      ref={ref}
+      rows={2}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={cn("min-h-[56px] resize-none overflow-hidden text-xs leading-snug break-words", className)}
+    />
+  );
+}
+
+const MOMENTS = ["Ao acordar (jejum)", "Manhã", "Tarde", "Noite", "Antes de dormir"];
+const TRAINING_MOMENTS = ["Pré-treino", "Intra-treino", "Pós-treino"];
+const SCHEDULE_OPTIONS = [...MOMENTS, ...TRAINING_MOMENTS];
+const NO_SCHEDULE = "__none__";
+const MEAL_PREFIX = "meal:";
+const GOAL_CHIPS: readonly string[] = SUPPLEMENT_GOAL_CHIPS;
+
+const trim = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * Horário gravado que não é uma das opções atuais (protocolo antigo ou importado, ex.: "Antes do treino").
+ * O select o mostra como está — em vez de fingir "sem horário" — e ele só some quando o coach escolher outro.
+ * "Outro"/vazio continuam valendo "sem horário" (é o que o aluno vê).
+ */
+const legacyTimingOf = (raw: unknown, known: string[]) => {
+  const v = trim(raw);
+  return v && !/^outros?$/i.test(v) && !known.includes(v) ? v : "";
+};
+
 // ─── SupplementsSection ──────────────────────────────────────────────────────
 
 function SupplementsSection({
@@ -110,7 +179,7 @@ function SupplementsSection({
 
   const [comboDialogOpen, setComboDialogOpen] = useState(false);
   const [comboName, setComboName] = useState("");
-  const [comboTiming, setComboTiming] = useState("Outro");
+  const [comboTiming, setComboTiming] = useState("Manhã");
   const [comboPicks, setComboPicks] = useState<Set<number>>(new Set());
 
   // Índices já usados em algum combo (para exibir separado)
@@ -126,19 +195,43 @@ function SupplementsSection({
   const setCombos = (next: typeof combos) =>
     setPayload({ ...payload, supplementCombos: next });
 
-  const updSupp = (si: number, patch: Partial<(typeof supplements)[number]>) => {
+  // Cards recolhidos/expandidos: com vários itens, cada card vira 1 linha compacta até ser aberto.
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [detailsOpen, setDetailsOpen] = useState<Set<number>>(new Set());
+  const isCardOpen = (si: number) => supplements.length <= 1 || expanded.has(si);
+  const toggleSet = (setter: typeof setExpanded, si: number) =>
+    setter((prev) => {
+      const n = new Set(prev);
+      if (n.has(si)) n.delete(si); else n.add(si);
+      return n;
+    });
+
+  // Ao editar um item, o tipo efetivo (inclusive o inferido de protocolos antigos) passa a ser
+  // gravado — só então "outros"/"produtos_naturais" deixam de existir naquele item.
+  const updSupp = (si: number, patch: Partial<(typeof supplements)[number]> & Record<string, unknown>) => {
     const n = [...supplements];
-    n[si] = { ...n[si], ...patch };
+    n[si] = { ...n[si], purchaseType: persistedPurchaseType(n[si] as any), ...patch } as any;
     setSupplements(n);
   };
 
-  const addSupplement = () =>
+  const addSupplement = () => {
+    // Com 1 item o card ficava sempre aberto; ao entrar o 2º, o 1º continua aberto (não "some" na cara do coach).
+    setExpanded((prev) => {
+      const n = new Set(prev);
+      if (supplements.length === 1) n.add(0);
+      n.add(supplements.length);
+      return n;
+    });
     setSupplements([
       ...supplements,
-      { name: "", dose: "", timing: "", notes: "", mealRef: "", objective: "outro", needsPurchase: true, purchaseType: "outros" },
+      { name: "", dose: "", timing: "", notes: "", mealRef: "", objective: "outro", needsPurchase: true, purchaseType: "manipulacao", posology: "1 dose" } as any,
     ]);
+  };
 
   const removeSupplement = (si: number) => {
+    const remap = (prev: Set<number>) => new Set([...prev].filter((i) => i !== si).map((i) => (i > si ? i - 1 : i)));
+    setExpanded(remap);
+    setDetailsOpen(remap);
     const nextSupps = supplements.filter((_, j) => j !== si);
     // Remapear índices dos combos: remove o que sumiu; decrementa os maiores.
     const nextCombos = combos
@@ -158,7 +251,7 @@ function SupplementsSection({
 
   const openComboDialog = () => {
     setComboName("");
-    setComboTiming("Outro");
+    setComboTiming("Manhã");
     setComboPicks(new Set());
     setComboDialogOpen(true);
   };
@@ -203,13 +296,10 @@ function SupplementsSection({
     setCombos(n);
   };
 
-  const TIMING_OPTIONS = [
-    "Ao acordar (jejum)", "Pré-treino", "Intra-treino", "Pós-treino",
-    "Com refeição", "Antes de dormir", "Outro",
-  ];
+  const COMBO_TIMINGS = SCHEDULE_OPTIONS;
+  const mealNames = (payload.meals ?? []).map((mm, mi) => mm.name || `Refeição ${mi + 1}`);
 
-  // Dias da semana para itens de categoria "hormonio_manipulado" — onde a
-  // lista de horários de refeição (TIMING_OPTIONS) não faz sentido.
+  // Dias da semana (opcional): o item só aparece em "Hoje" nos dias marcados.
   const WEEKDAYS = [
     { key: "seg", label: "Seg" }, { key: "ter", label: "Ter" }, { key: "qua", label: "Qua" },
     { key: "qui", label: "Qui" }, { key: "sex", label: "Sex" }, { key: "sab", label: "Sáb" },
@@ -217,147 +307,292 @@ function SupplementsSection({
   ];
 
   const renderSupplementCard = (si: number) => {
-    const s = supplements[si];
+    const s = supplements[si] as any;
     if (!s) return null;
-    const category = ((s as any).category as string) || "suplemento";
-    const isHormone = category === "hormonio_manipulado";
-    const weekly: string[] = ((s as any).weeklyFrequency as string[]) || [];
+    const kind: SupplementKind = resolveSupplementKind(s);
+    const isManip = kind === "manipulacao";
+    const open = isCardOpen(si);
+    const weekly: string[] = (s.weeklyFrequency as string[]) || [];
     // Default true: itens antigos (sem o campo) também entram na cotação/compra.
-    const needsPurchase = (s as any).needsPurchase !== false;
-    const purchaseType = ((s as any).purchaseType as string) || "outros";
+    const needsPurchase = s.needsPurchase !== false;
+    const goals = supplementGoals(s);
+    // Objetivo antigo (campo `objective` sem chip correspondente): só aviso, até o coach escolher os chips.
+    const legacyGoals = Array.isArray(s.goals) ? [] : goals.filter((g) => !GOAL_CHIPS.includes(g));
+    const detailsFilled = !!(trim(s.studentAlias) || goals.length || weekly.length);
     const toggleDay = (d: string) =>
-      updSupp(si, {
-        weeklyFrequency: weekly.includes(d) ? weekly.filter((x) => x !== d) : [...weekly, d],
-      } as any);
+      updSupp(si, { weeklyFrequency: weekly.includes(d) ? weekly.filter((x) => x !== d) : [...weekly, d] });
+    const toggleGoal = (g: string) => {
+      // Base = escolha explícita do coach; em item antigo, os chips que já aparecem marcados (senão o 1º clique "não faz nada").
+      const base: string[] = Array.isArray(s.goals) ? s.goals : goals.filter((x) => GOAL_CHIPS.includes(x));
+      updSupp(si, { goals: base.includes(g) ? base.filter((x) => x !== g) : [...base, g] });
+    };
+
+    // Trocar o tipo leva a posologia/dose junto — nada fica escondido num campo que o card novo não mostra.
+    const setKind = (k: SupplementKind) => {
+      const usage = trim(s.posology) || trim(s.dose);
+      if (k === "manipulacao") updSupp(si, { purchaseType: k, posology: usage || "1 dose" });
+      else if (k === kind) updSupp(si, { purchaseType: k });
+      else updSupp(si, { purchaseType: k, dose: trim(s.dose) || usage, posology: undefined });
+    };
+
+    // Agendamento unificado: momento do dia / refeição da dieta / treino num único select.
+    const mealRef = trim(s.mealRef);
+    const staleMeal = !!mealRef && !mealNames.includes(mealRef);
+    const legacyTiming = mealRef ? "" : legacyTimingOf(s.timing, SCHEDULE_OPTIONS);
+    const scheduleValue = mealRef
+      ? `${MEAL_PREFIX}${mealRef}`
+      : legacyTiming || (SCHEDULE_OPTIONS.includes(s.timing) ? s.timing : NO_SCHEDULE);
+    const setSchedule = (v: string) => {
+      if (v === NO_SCHEDULE) updSupp(si, { timing: "", mealRef: "" });
+      else if (v.startsWith(MEAL_PREFIX)) updSupp(si, { timing: "Com refeição", mealRef: v.slice(MEAL_PREFIX.length) });
+      else updSupp(si, { timing: v, mealRef: "" });
+    };
+    const scheduleLabel = mealRef ? `Com ${mealRef}` : scheduleValue !== NO_SCHEDULE ? s.timing : "";
+
     return (
       <Card key={si} className="bg-card/60 border-border p-3">
-        <div className="grid grid-cols-[1fr_auto] gap-2 mb-2">
-          <Input
-            value={s.name}
-            onChange={(e) => updSupp(si, { name: e.target.value })}
-            placeholder="Nome"
-            className="h-8 text-xs"
-          />
-          <button
-            onClick={() => removeSupplement(si)}
-            className="text-muted-foreground hover:text-destructive p-1.5"
-            title="Remover suplemento"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Input
-            value={s.dose}
-            onChange={(e) => updSupp(si, { dose: e.target.value })}
-            placeholder="Dose"
-            className="h-8 text-xs"
-          />
-          <Select
-            value={category}
-            onValueChange={(v) => updSupp(si, { category: v } as any)}
-          >
-            <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="suplemento" className="text-xs">Suplemento</SelectItem>
-              <SelectItem value="hormonio_manipulado" className="text-xs">Hormônio ou manipulado</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="mt-2">
-          {isHormone ? (
-            <>
-              <Label className="text-[11px] text-muted-foreground">Dias da semana</Label>
-              <div className="flex flex-wrap gap-1 mt-1">
-                {WEEKDAYS.map((d) => (
-                  <button
-                    key={d.key}
-                    type="button"
-                    onClick={() => toggleDay(d.key)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
-                      weekly.includes(d.key)
-                        ? "bg-primary/15 border-primary/50 text-primary"
-                        : "border-border text-muted-foreground hover:bg-accent"
-                    }`}
-                  >
-                    {d.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <Select value={s.timing || "Outro"} onValueChange={(v) => updSupp(si, { timing: v })}>
-              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {TIMING_OPTIONS.map((t) => (
-                  <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </div>
-        <div className="grid grid-cols-[1fr_1fr] gap-2 mt-2">
-          <Select
-            value={(s as any).mealRef || "__none__"}
-            onValueChange={(v) => updSupp(si, { mealRef: v === "__none__" ? "" : v } as any)}
-          >
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue placeholder="Vincular à refeição (opcional)" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__" className="text-xs">— sem refeição —</SelectItem>
-              {(payload.meals ?? []).map((mm, mi) => (
-                <SelectItem key={mi} value={mm.name || `Refeição ${mi + 1}`} className="text-xs">
-                  {mm.name || `Refeição ${mi + 1}`}{mm.time ? ` (${mm.time})` : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Input
-            value={s.notes}
-            onChange={(e) => updSupp(si, { notes: e.target.value })}
-            placeholder="Ex.: 30 min após a refeição"
-            className="h-8 text-xs"
-          />
-        </div>
-        <div className="mt-2">
-          <Label className="text-[11px] text-muted-foreground">Objetivo</Label>
-          <Select
-            value={(s as any).objective || "outro"}
-            onValueChange={(v) => updSupp(si, { objective: v as any } as any)}
-          >
-            <SelectTrigger className="h-8 text-xs mt-0.5"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {SUPPLEMENT_OBJECTIVES.map((o) => (
-                <SelectItem key={o.value} value={o.value} className="text-xs">{o.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-2 flex-wrap">
+        {/* Header: tipo (segmentado) · cotação · recolher · excluir */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div role="group" aria-label="Tipo do suplemento" className="inline-flex rounded-md border border-border overflow-hidden">
+            {SUPPLEMENT_PURCHASE_TYPES.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                aria-pressed={kind === o.value}
+                onClick={() => setKind(o.value)}
+                className={cn(
+                  "px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                  kind === o.value ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-accent",
+                )}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
           <label className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground cursor-pointer select-none">
             <input
               type="checkbox"
               checked={needsPurchase}
-              onChange={(e) => updSupp(si, { needsPurchase: e.target.checked } as any)}
+              onChange={(e) => updSupp(si, { needsPurchase: e.target.checked })}
               className="accent-primary w-3.5 h-3.5"
             />
             Incluir na cotação/compra
           </label>
-          <Select
-            value={purchaseType}
-            onValueChange={(v) => updSupp(si, { purchaseType: v } as any)}
-          >
-            <SelectTrigger className={cn("h-7 text-xs w-[170px]", !needsPurchase && "opacity-50")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SUPPLEMENT_PURCHASE_TYPES.map((o) => (
-                <SelectItem key={o.value} value={o.value} className="text-xs">{o.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="ml-auto flex items-center gap-1">
+            {supplements.length > 1 && (
+              <button
+                type="button"
+                onClick={() => toggleSet(setExpanded, si)}
+                aria-expanded={open}
+                aria-label={open ? "Recolher suplemento" : "Expandir suplemento"}
+                className="text-muted-foreground hover:text-foreground p-1.5"
+              >
+                <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", open && "rotate-180")} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => removeSupplement(si)}
+              className="text-muted-foreground hover:text-destructive p-1.5"
+              title="Remover suplemento"
+              aria-label="Remover suplemento"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
+
+        {!open && (
+          <button
+            type="button"
+            onClick={() => toggleSet(setExpanded, si)}
+            className="mt-2 w-full text-left text-xs text-foreground/90 truncate"
+          >
+            <span className="font-semibold">{s.studentAlias?.trim() || s.name?.trim() || "(sem nome)"}</span>
+            {scheduleLabel && <span className="text-muted-foreground"> · {scheduleLabel}</span>}
+          </button>
+        )}
+
+        {open && (
+          <div className="mt-2 space-y-2">
+            {/* Corpo adaptativo por tipo */}
+            {isManip ? (
+              <>
+                <AutoGrowTextarea
+                  value={s.name ?? ""}
+                  onChange={(v) => updSupp(si, { name: v })}
+                  placeholder="Fórmula completa — separe os ativos com +  (ex.: Vitamina D3 12.000 UI + Vitamina K2 MK7 300 mcg + Metilcobalamina (B12) 2 mg)"
+                />
+                <div className="flex items-center gap-1 flex-wrap">
+                  {PHARMACEUTICAL_FORMS.map((f) => (
+                    <button
+                      key={f.value}
+                      type="button"
+                      aria-pressed={s.pharmaceuticalForm === f.value}
+                      onClick={() => updSupp(si, { pharmaceuticalForm: s.pharmaceuticalForm === f.value ? undefined : f.value })}
+                      className={cn(
+                        "px-2 py-1 rounded-full text-[11px] font-semibold border transition-colors",
+                        s.pharmaceuticalForm === f.value
+                          ? "bg-primary/15 border-primary/50 text-primary"
+                          : "border-border text-muted-foreground hover:bg-accent",
+                      )}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    value={s.posology ?? s.dose ?? ""}
+                    onChange={(e) => updSupp(si, { posology: e.target.value })}
+                    placeholder="Posologia (1 dose)"
+                    className="h-8 text-xs"
+                    aria-label="Posologia"
+                  />
+                  <Input
+                    value={s.quoteQuantity ?? ""}
+                    onChange={(e) => updSupp(si, { quoteQuantity: e.target.value })}
+                    placeholder="Qtd. cotação"
+                    className="h-8 text-xs min-w-0"
+                    aria-label="Quantidade para cotação"
+                  />
+                </div>
+                <div className="flex gap-1 flex-wrap">
+                  {QUOTE_QUANTITY_PRESETS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => updSupp(si, { quoteQuantity: q })}
+                      className={cn(
+                        "px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors",
+                        s.quoteQuantity === q ? "bg-primary/15 border-primary/50 text-primary" : "border-border text-muted-foreground hover:bg-accent",
+                      )}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-[1fr_120px] gap-2">
+                <Input
+                  value={s.name ?? ""}
+                  onChange={(e) => updSupp(si, { name: e.target.value })}
+                  placeholder="Nome do suplemento"
+                  className="h-8 text-xs"
+                />
+                <Input
+                  value={s.dose ?? ""}
+                  onChange={(e) => updSupp(si, { dose: e.target.value })}
+                  placeholder="Dose (5g, 1 scoop)"
+                  className="h-8 text-xs"
+                />
+              </div>
+            )}
+
+            {/* Agendamento unificado + observação de uso */}
+            <div className="grid grid-cols-2 gap-2">
+              <Select value={scheduleValue} onValueChange={setSchedule}>
+                <SelectTrigger className="h-8 text-xs" aria-label="Quando tomar"><SelectValue placeholder="Quando tomar" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_SCHEDULE} className="text-xs">— sem horário —</SelectItem>
+                  {legacyTiming && <SelectItem value={legacyTiming} className="text-xs">{legacyTiming} (atual)</SelectItem>}
+                  {staleMeal && <SelectItem value={`${MEAL_PREFIX}${mealRef}`} className="text-xs">{mealRef} (fora da dieta)</SelectItem>}
+                  <SelectGroup>
+                    <SelectLabel className="text-[10px]">Momentos do dia</SelectLabel>
+                    {MOMENTS.map((t) => <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>)}
+                  </SelectGroup>
+                  {(payload.meals ?? []).length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel className="text-[10px]">Refeições da dieta</SelectLabel>
+                      {(payload.meals ?? []).map((mm, mi) => (
+                        <SelectItem key={mi} value={`${MEAL_PREFIX}${mealNames[mi]}`} className="text-xs">
+                          {mealNames[mi]}{mm.time ? ` (${mm.time})` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  <SelectGroup>
+                    <SelectLabel className="text-[10px]">Treino</SelectLabel>
+                    {TRAINING_MOMENTS.map((t) => <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <Input
+                value={s.notes ?? ""}
+                onChange={(e) => updSupp(si, { notes: e.target.value })}
+                placeholder="Observação de uso"
+                className="h-8 text-xs"
+                aria-label="Observação de uso"
+              />
+            </div>
+
+            {/* Detalhes opcionais (fechado por padrão) */}
+            <button
+              type="button"
+              onClick={() => toggleSet(setDetailsOpen, si)}
+              aria-expanded={detailsOpen.has(si)}
+              className="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+            >
+              {detailsOpen.has(si) ? "− Detalhes opcionais" : `+ Detalhes opcionais${detailsFilled ? " •" : ""}`}
+            </button>
+            {detailsOpen.has(si) && (
+              <div className="space-y-2 rounded-md border border-border/40 bg-muted/20 p-2">
+                <div>
+                  <Label className="text-[11px] text-muted-foreground">Apelido no app do aluno</Label>
+                  <Input
+                    value={s.studentAlias ?? ""}
+                    onChange={(e) => updSupp(si, { studentAlias: e.target.value })}
+                    placeholder="Ex.: Sublingual Manhã"
+                    className="h-8 text-xs mt-0.5"
+                  />
+                </div>
+                <div>
+                  <Label className="text-[11px] text-muted-foreground">Objetivo</Label>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {SUPPLEMENT_GOAL_CHIPS.map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        aria-pressed={goals.includes(g)}
+                        onClick={() => toggleGoal(g)}
+                        className={cn(
+                          "px-2 py-1 rounded-full text-[11px] font-semibold border transition-colors",
+                          goals.includes(g) ? "bg-primary/15 border-primary/50 text-primary" : "border-border text-muted-foreground hover:bg-accent",
+                        )}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                  {legacyGoals.length > 0 && (
+                    <p className="text-[10px] text-muted-foreground mt-1">Objetivo anterior: {legacyGoals.join(", ")}</p>
+                  )}
+                </div>
+                <div>
+                  <Label className="text-[11px] text-muted-foreground">Dias da semana (vazio = todos os dias)</Label>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {WEEKDAYS.map((d) => (
+                      <button
+                        key={d.key}
+                        type="button"
+                        aria-pressed={weekly.includes(d.key)}
+                        onClick={() => toggleDay(d.key)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                          weekly.includes(d.key)
+                            ? "bg-primary/15 border-primary/50 text-primary"
+                            : "border-border text-muted-foreground hover:bg-accent"
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Card>
     );
   };
@@ -407,10 +642,19 @@ function SupplementsSection({
               placeholder="Nome do combo (ex.: Combo Manhã)"
               className="h-8 text-xs font-semibold"
             />
-            <Select value={c.timing || "Outro"} onValueChange={(v) => updCombo(ci, { timing: v })}>
-              <SelectTrigger className="h-8 text-xs w-40"><SelectValue /></SelectTrigger>
+            <Select
+              value={legacyTimingOf(c.timing, COMBO_TIMINGS) || (COMBO_TIMINGS.includes(c.timing) ? c.timing : NO_SCHEDULE)}
+              onValueChange={(v) => updCombo(ci, { timing: v === NO_SCHEDULE ? "" : v })}
+            >
+              <SelectTrigger className="h-8 text-xs w-40" aria-label="Horário do combo"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {TIMING_OPTIONS.map((t) => (
+                <SelectItem value={NO_SCHEDULE} className="text-xs">— sem horário —</SelectItem>
+                {legacyTimingOf(c.timing, COMBO_TIMINGS) && (
+                  <SelectItem value={legacyTimingOf(c.timing, COMBO_TIMINGS)} className="text-xs">
+                    {legacyTimingOf(c.timing, COMBO_TIMINGS)} (atual)
+                  </SelectItem>
+                )}
+                {COMBO_TIMINGS.map((t) => (
                   <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>
                 ))}
               </SelectContent>
@@ -456,7 +700,7 @@ function SupplementsSection({
               <Select value={comboTiming} onValueChange={setComboTiming}>
                 <SelectTrigger className="h-9 text-sm mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {TIMING_OPTIONS.map((t) => (
+                  {COMBO_TIMINGS.map((t) => (
                     <SelectItem key={t} value={t} className="text-sm">{t}</SelectItem>
                   ))}
                 </SelectContent>
@@ -472,6 +716,7 @@ function SupplementsSection({
                 )}
                 {unboundIndexes.map((i) => {
                   const s = supplements[i];
+                  const usage = supplementUsageLine(s as any);
                   return (
                     <label
                       key={i}
@@ -484,8 +729,8 @@ function SupplementsSection({
                         className="accent-primary mt-0.5 shrink-0"
                       />
                       <span className="flex-1 min-w-0 whitespace-pre-wrap break-words">
-                        {s.name || <span className="italic text-muted-foreground">(sem nome)</span>}
-                        {s.dose ? <span className="text-muted-foreground"> — {s.dose}</span> : null}
+                        {trim((s as any).studentAlias) || s.name || <span className="italic text-muted-foreground">(sem nome)</span>}
+                        {usage ? <span className="text-muted-foreground"> — {usage}</span> : null}
                       </span>
                     </label>
 

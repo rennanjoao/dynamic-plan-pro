@@ -1,5 +1,8 @@
 import * as XLSX from "xlsx";
 import { ProtocolPayloadSchema, type ProtocolPayload } from "./protocolSchema";
+import {
+  PHARMACEUTICAL_FORMS, SUPPLEMENT_KIND_LABEL, resolveSupplementKind, supplementTimingLabel,
+} from "./supplementPurchase";
 
 export class ProtocolXlsxError extends Error {
   details: string[];
@@ -9,6 +12,34 @@ export class ProtocolXlsxError extends Error {
     this.details = details;
   }
 }
+
+/**
+ * Linhas da aba "Suplementos": as 4 colunas de sempre (Nome, Dose, Horário, Observações) + Tipo, Forma,
+ * Qtd. cotação e Apelido. Manipulado guarda a posologia em `posology` (dose fica vazia), então a coluna
+ * "Dose" mostra a posologia dele — sem isso a planilha exportava a dose em branco.
+ */
+export function buildSupplementRows(supplements: ProtocolPayload["supplements"] | null | undefined) {
+  return (supplements ?? []).map((s) => {
+    const kind = resolveSupplementKind(s);
+    const form = s.pharmaceuticalForm && s.pharmaceuticalForm !== "outro"
+      ? PHARMACEUTICAL_FORMS.find((f) => f.value === s.pharmaceuticalForm)?.label ?? ""
+      : "";
+    return {
+      "Nome": s.name || "",
+      "Dose": (kind === "manipulacao" ? s.posology || s.dose : s.dose || s.posology) || "",
+      "Horário": s.mealRef ? `Com ${s.mealRef}` : supplementTimingLabel(s),
+      "Observações": s.notes || "",
+      "Tipo": SUPPLEMENT_KIND_LABEL[kind],
+      "Forma": form,
+      "Qtd. cotação": s.quoteQuantity || "",
+      "Apelido (aluno)": s.studentAlias || "",
+    };
+  });
+}
+
+const EMPTY_SUPPLEMENT_ROW = {
+  "Nome": "", "Dose": "", "Horário": "", "Observações": "", "Tipo": "", "Forma": "", "Qtd. cotação": "", "Apelido (aluno)": "",
+};
 
 function basePayload(): ProtocolPayload {
   return ProtocolPayloadSchema.parse({
@@ -101,14 +132,9 @@ export function exportProtocolXlsx(payload: ProtocolPayload, studentName: string
   }
 
   // 4. Aba de Suplementos
-  const suppData = (payload.supplements || []).map((s) => ({
-    "Nome": s.name || "",
-    "Dose": s.dose || "",
-    "Horário": s.timing || "",
-    "Observações": s.notes || ""
-  }));
+  const suppData = buildSupplementRows(payload.supplements);
   if (suppData.length > 0 || (payload.supplements && payload.supplements.length === 0)) {
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(suppData.length ? suppData : [{ "Nome": "", "Dose": "", "Horário": "", "Observações": "" }]), "Suplementos");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(suppData.length ? suppData : [EMPTY_SUPPLEMENT_ROW]), "Suplementos");
   }
 
   // 5. Aba de Ciclo de Carbo

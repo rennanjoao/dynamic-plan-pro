@@ -4,6 +4,7 @@ import {
   summarizeProtocolChanges,
   type ProtocolChange,
 } from "../protocolChangeDetector";
+import { slug } from "../slug";
 
 // Fábrica minimalista de payloads: 2 dias de treino, 1-2 refeições,
 // 1-2 suplementos. Suficiente para as regras de negócio deste módulo.
@@ -273,6 +274,154 @@ describe("detectProtocolChanges", () => {
     expect(detectProtocolChanges(prev, nextDose)).toEqual([
       expect.objectContaining({ category: "suplemento", importance: "baixa", label: "Whey teve dose ou horário ajustado" }),
     ]);
+  });
+
+  describe("suplementos — campos novos (tipo, forma, posologia, cotação, apelido)", () => {
+    const FORMULA = "D3 12.000 UI + K2 300 mcg";
+    const withManip = () => {
+      const p = basePayload();
+      p.supplements.push({ name: FORMULA, dose: "", timing: "manhã", notes: "" });
+      return p;
+    };
+
+    it("legado sem os campos novos → nenhuma mudança", () => {
+      const p = withManip();
+      expect(detectProtocolChanges(clone(p), clone(p))).toEqual([]);
+    });
+
+    it("legado regravado só com o tipo efetivo (outros → manipulacao) não gera falso positivo", () => {
+      const prev = withManip();
+      const next = clone(prev);
+      next.supplements[2].purchaseType = "manipulacao";
+      expect(detectProtocolChanges(prev, next)).toEqual([]);
+      const prev2 = basePayload();
+      prev2.supplements[0].purchaseType = "produtos_naturais";
+      const next2 = clone(prev2);
+      next2.supplements[0].purchaseType = "pronto";
+      expect(detectProtocolChanges(prev2, next2)).toEqual([]);
+    });
+
+    it("posologia conta como dose", () => {
+      const prev = withManip();
+      prev.supplements[2].posology = "1 dose";
+      const next = clone(prev);
+      next.supplements[2].posology = "2 doses";
+      const res = detectProtocolChanges(prev, next);
+      expect(res).toEqual([
+        expect.objectContaining({ label: `${FORMULA} teve dose ou horário ajustado`, detail: "Dose: 1 dose → 2 doses" }),
+      ]);
+    });
+
+    it("troca de refeição vinculada conta como horário", () => {
+      const prev = basePayload();
+      const next = clone(prev);
+      next.supplements[0].mealRef = "Jantar";
+      const res = detectProtocolChanges(prev, next);
+      expect(res).toHaveLength(1);
+      expect(res[0].label).toBe("Whey teve dose ou horário ajustado");
+      expect(res[0].detail).toBe("Horário: pós-treino → com Jantar");
+    });
+
+    it("horário é comparado como o aluno lê: '(jejum)' e 'Outro' vs. vazio não são mudança", () => {
+      const prev = basePayload();
+      prev.supplements[0].timing = "Ao acordar (jejum)";
+      const next = clone(prev);
+      next.supplements[0].timing = "Ao acordar";
+      expect(detectProtocolChanges(prev, next)).toEqual([]);
+
+      const prev2 = basePayload();
+      prev2.supplements[0].timing = "Outro";
+      const next2 = clone(prev2);
+      next2.supplements[0].timing = "";
+      expect(detectProtocolChanges(prev2, next2)).toEqual([]);
+    });
+
+    it("detalhes nunca vazam 'Outro' nem '(jejum)': horário vira 'sem horário' / texto limpo", () => {
+      const prev = basePayload();
+      prev.supplements[0].timing = "Ao acordar (jejum)";
+      const next = clone(prev);
+      next.supplements[0].timing = "Outro";
+      const [ev] = detectProtocolChanges(prev, next);
+      expect(ev.detail).toBe("Horário: Ao acordar → sem horário");
+      expect(ev.detail).not.toMatch(/Outro|jejum/);
+    });
+
+    it("suplemento novo: manipulado mostra 'Forma • posologia · horário'; apelido vira o nome do evento", () => {
+      const prev = basePayload();
+      const next = clone(prev);
+      next.supplements.push({
+        name: FORMULA, purchaseType: "manipulacao", pharmaceuticalForm: "sublingual", posology: "1 dose",
+        studentAlias: "Sublingual Manhã", timing: "Ao acordar (jejum)",
+      });
+      const res = detectProtocolChanges(prev, next);
+      expect(res).toHaveLength(1);
+      expect(res[0].label).toBe("Novo suplemento adicionado: Sublingual Manhã");
+      expect(res[0].detail).toBe("Sublingual • 1 dose · Ao acordar");
+      // A âncora continua pelo NOME (é o id do item na lista do aluno).
+      expect(res[0].target_anchor).toBe("supplement-" + slug(FORMULA));
+    });
+
+    it("suplemento novo ligado a uma refeição: 'dose · com <refeição>'", () => {
+      const prev = basePayload();
+      const next = clone(prev);
+      next.supplements.push({ name: "Ômega 3", dose: "2 cápsulas", timing: "Com refeição", mealRef: "Almoço" });
+      expect(detectProtocolChanges(prev, next)[0].detail).toBe("2 cápsulas · com Almoço");
+    });
+
+    it("suplemento removido usa o apelido que o aluno via", () => {
+      const prev = withManip();
+      prev.supplements[2].studentAlias = "Sublingual Manhã";
+      const next = clone(prev);
+      next.supplements.pop();
+      const res = detectProtocolChanges(prev, next);
+      expect(res).toHaveLength(1);
+      expect(res[0].label).toBe("Sublingual Manhã foi removido dos suplementos");
+    });
+
+    it("dose + tipo mudando juntos → 1 evento com TODAS as mudanças (nada fica de fora)", () => {
+      const prev = withManip();
+      prev.supplements[2].posology = "1 dose";
+      const next = clone(prev);
+      next.supplements[2].posology = "2 doses";
+      next.supplements[2].purchaseType = "farmacia";
+      next.supplements[2].timing = "noite";
+      const res = detectProtocolChanges(prev, next);
+      expect(res).toHaveLength(1);
+      expect(res[0].label).toBe(`${FORMULA} teve a prescrição ajustada`);
+      expect(res[0].detail).toBe("Dose: 1 dose → 2 doses · Horário: manhã → noite · Tipo: Manipulado → Farmácia");
+    });
+
+    it.each([
+      ["pharmaceuticalForm", "sublingual", "Forma: — → Sublingual", FORMULA],
+      ["quoteQuantity", "60 doses", "Cotação: — → 60 doses", FORMULA],
+      ["studentAlias", "Sublingual Manhã", "Apelido: — → Sublingual Manhã", "Sublingual Manhã"],
+    ])("mudança real em %s → 1 evento 'prescrição ajustada'", (field, value, detail, shown) => {
+      const prev = withManip();
+      const next = clone(prev);
+      next.supplements[2][field] = value;
+      expect(detectProtocolChanges(prev, next)).toEqual([
+        expect.objectContaining({ category: "suplemento", importance: "baixa", label: `${shown} teve a prescrição ajustada`, detail }),
+      ]);
+    });
+
+    it("forma 'outro' nunca aparece como 'Outro' no detalhe", () => {
+      const prev = withManip();
+      prev.supplements[2].pharmaceuticalForm = "sublingual";
+      const next = clone(prev);
+      next.supplements[2].pharmaceuticalForm = "outro";
+      const [ev] = detectProtocolChanges(prev, next);
+      expect(ev.detail).toBe("Forma: Sublingual → —");
+      expect(ev.detail).not.toContain("Outro");
+    });
+
+    it("mudança real de tipo (manipulado → farmácia) é detectada", () => {
+      const prev = withManip();
+      const next = clone(prev);
+      next.supplements[2].purchaseType = "farmacia";
+      const res = detectProtocolChanges(prev, next);
+      expect(res).toHaveLength(1);
+      expect(res[0].detail).toBe("Tipo: Manipulado → Farmácia");
+    });
   });
 
   it("calories + protein mudando juntos → 1 item; goal → item separado", () => {

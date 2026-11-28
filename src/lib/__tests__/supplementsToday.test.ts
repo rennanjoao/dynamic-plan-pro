@@ -45,4 +45,40 @@ describe("suplementos de hoje", () => {
   it("sem suplementos não quebra", () => {
     expect(supplementsForToday(undefined, undefined, "seg")).toEqual([]);
   });
+
+  it("agendamento unificado do editor: '(jejum)' funde com 'Ao acordar', 'Outro' vira 'Sem horário', Intra entre Pré e Pós", () => {
+    const list = [
+      { name: "A", dose: "1", timing: "Pós-treino" },
+      { name: "B", dose: "1", timing: "Intra-treino" },
+      { name: "C", dose: "1", timing: "Pré-treino" },
+      { name: "D", dose: "1", timing: "Ao acordar (jejum)" },
+      { name: "E", dose: "1", timing: "Ao acordar" },
+      { name: "F", dose: "1", timing: "Outro" },
+      { name: "G", dose: "1", timing: "Com refeição", mealRef: "Almoço" },
+      { name: "H", dose: "1", timing: "Noite" },
+    ];
+    const g = supplementsForToday(list, [], "seg");
+    expect(g.map((x) => x.timing)).toEqual(["Ao acordar", "Pré-treino", "Intra-treino", "Pós-treino", "Noite", "Com refeição", "Sem horário"]);
+    expect(g[0].items.map((i) => i.name)).toEqual(["D", "E"]);
+    expect(g.find((x) => x.timing === "Com refeição")!.items[0].mealRef).toBe("Almoço");
+  });
+
+  it("combo com horário 'Outro' cai em 'Sem horário'", () => {
+    const g = supplementsForToday([{ name: "A", dose: "1" }, { name: "B", dose: "1" }], [{ name: "Combo", timing: "Outro", supplementIndexes: [0, 1] }], "seg");
+    expect(g).toHaveLength(1);
+    expect(g[0].timing).toBe("Sem horário");
+  });
+
+  it("manipulado: apelido e 'Forma • posologia' chegam ao item; prontos mantêm só a dose", () => {
+    const g = supplementsForToday(
+      [
+        { name: "D3 + K2", purchaseType: "manipulacao", pharmaceuticalForm: "sublingual", posology: "1 dose", studentAlias: "Sublingual Manhã", timing: "Manhã" },
+        { name: "Creatina", dose: "5 g", purchaseType: "pronto", timing: "Manhã" },
+      ],
+      [],
+      "seg",
+    );
+    expect(g[0].items[0]).toEqual({ name: "D3 + K2", dose: "", mealRef: "", alias: "Sublingual Manhã", usage: "Sublingual • 1 dose" });
+    expect(g[0].items[1]).toEqual({ name: "Creatina", dose: "5 g", mealRef: "" });
+  });
 });

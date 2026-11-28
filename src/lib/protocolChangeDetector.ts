@@ -22,6 +22,9 @@
  * Toda a lógica de gramática/labels em português continua aqui — o
  * `ProtocolBuilder` só chama essas duas funções e grava o resultado.
  */
+import {
+  PHARMACEUTICAL_FORMS, SUPPLEMENT_KIND_LABEL, resolveSupplementKind, supplementTimingLabel, supplementUsageLine,
+} from "@/lib/supplementPurchase";
 import { slug } from "./slug";
 
 export type ChangeCategory = "treino" | "dieta" | "suplemento" | "diretriz" | "geral";
@@ -56,6 +59,18 @@ export const nameKey = (v: unknown): string => s(v).toLowerCase();
  */
 export const mealOptionKey = (o: { kind?: unknown; title?: unknown }): string =>
   `${o?.kind ?? ""}::${s(o?.title)}`;
+
+// ── Suplementos: o texto vai para o aluno, então nada de "Outro", "(jejum)" ou valores crus do banco. ──
+/** Nome que o aluno lê na lista: o apelido, quando há. A âncora continua pelo NOME (é o id do item na lista). */
+const supplementShown = (it: AnyRec): string => s(it.studentAlias) || s(it.name);
+/** Quando tomar, como o aluno lê: "com Almoço", "Manhã" ou "" (sem horário). */
+const supplementWhen = (it: AnyRec): string => {
+  const label = supplementTimingLabel(it);
+  return s(it.mealRef) ? `com ${label}` : label;
+};
+/** Forma farmacêutica por extenso; vazia/"Outro" viram "—". */
+const supplementFormText = (it: AnyRec): string =>
+  s(it.pharmaceuticalForm) === "outro" ? "—" : PHARMACEUTICAL_FORMS.find((f) => f.value === s(it.pharmaceuticalForm))?.label ?? "—";
 
 type AnyRec = Record<string, any>;
 
@@ -474,31 +489,24 @@ export function detectProtocolChanges(
 
   for (const [k, { display: nm, item: sNew }] of nSupByName) {
     if (!pSupByName.has(k)) {
-      const dose = s(sNew.dose);
-      const timing = s(sNew.timing);
-      let addedDetail: string | null = null;
-      if (dose) {
-        addedDetail = dose;
-        if (timing) addedDetail += ` · ${timing}`;
-      } else if (timing) {
-        addedDetail = timing;
-      }
+      // Manipulado mostra "Forma • posologia"; pronto/farmácia, a dose.
+      const addedDetail = [supplementUsageLine(sNew), supplementWhen(sNew)].filter(Boolean).join(" · ") || null;
       out.push({
         category: "suplemento",
         importance: "alta",
-        label: `Novo suplemento adicionado: ${nm}`,
+        label: `Novo suplemento adicionado: ${supplementShown(sNew)}`,
         target_tab: "suplementos",
         target_anchor: `supplement-${slug(nm)}`,
         detail: addedDetail,
       });
     }
   }
-  for (const [k, { display: nm }] of pSupByName) {
+  for (const [k, { item: sGone }] of pSupByName) {
     if (!nSupByName.has(k)) {
       out.push({
         category: "suplemento",
         importance: "media",
-        label: `${nm} foi removido dos suplementos`,
+        label: `${supplementShown(sGone)} foi removido dos suplementos`,
         target_tab: "suplementos",
         target_anchor: null,
         detail: null,
@@ -509,18 +517,34 @@ export function detectProtocolChanges(
     const nEntry = nSupByName.get(k);
     if (!nEntry) continue;
     const sNew = nEntry.item;
-    const doseChanged = s(sOld.dose) !== s(sNew.dose);
-    const timingChanged = s(sOld.timing) !== s(sNew.timing);
+    // Dose e posologia contam como "dose" (manipulado usa posologia no lugar da dose).
+    const posOrDose = (it: AnyRec) => s(it.posology) || s(it.dose);
+    const doseChanged = s(sOld.dose) !== s(sNew.dose) || s(sOld.posology) !== s(sNew.posology);
+    // Horário = o que o aluno lê (normalizado): "Ao acordar (jejum)" → "Ao acordar" e "Outro" → sem horário não são mudança.
+    const timingChanged = supplementWhen(sOld) !== supplementWhen(sNew);
     const notesChanged = s(sOld.notes) !== s(sNew.notes);
-    if (doseChanged || timingChanged || notesChanged) {
+    // Campos novos: comparados pelo valor EFETIVO (tipo inferido p/ legados), então um protocolo
+    // antigo sem os campos — ou regravado com o mesmo tipo inferido — não gera falso positivo.
+    const kindChanged = resolveSupplementKind(sOld) !== resolveSupplementKind(sNew);
+    const formChanged = s(sOld.pharmaceuticalForm) !== s(sNew.pharmaceuticalForm);
+    const quoteChanged = s(sOld.quoteQuantity) !== s(sNew.quoteQuantity);
+    const aliasChanged = s(sOld.studentAlias) !== s(sNew.studentAlias);
+    const prescriptionChanged = kindChanged || formChanged || quoteChanged || aliasChanged;
+    if (doseChanged || timingChanged || notesChanged || prescriptionChanged) {
+      // Um único evento por suplemento, com TODAS as mudanças (antes, tipo/forma/cotação/apelido ficavam de fora
+      // quando dose ou horário mudavam juntos).
       const parts: string[] = [];
-      if (doseChanged) parts.push(`Dose: ${s(sOld.dose) || "—"} → ${s(sNew.dose) || "—"}`);
-      if (timingChanged) parts.push(`Horário: ${s(sOld.timing) || "—"} → ${s(sNew.timing) || "—"}`);
+      if (doseChanged) parts.push(`Dose: ${posOrDose(sOld) || "—"} → ${posOrDose(sNew) || "—"}`);
+      if (timingChanged) parts.push(`Horário: ${supplementWhen(sOld) || "sem horário"} → ${supplementWhen(sNew) || "sem horário"}`);
+      if (formChanged) parts.push(`Forma: ${supplementFormText(sOld)} → ${supplementFormText(sNew)}`);
+      if (quoteChanged) parts.push(`Cotação: ${s(sOld.quoteQuantity) || "—"} → ${s(sNew.quoteQuantity) || "—"}`);
+      if (aliasChanged) parts.push(`Apelido: ${s(sOld.studentAlias) || "—"} → ${s(sNew.studentAlias) || "—"}`);
+      if (kindChanged) parts.push(`Tipo: ${SUPPLEMENT_KIND_LABEL[resolveSupplementKind(sOld)]} → ${SUPPLEMENT_KIND_LABEL[resolveSupplementKind(sNew)]}`);
       if (notesChanged && s(sNew.notes)) parts.push(s(sNew.notes));
       out.push({
         category: "suplemento",
         importance: "baixa",
-        label: `${nm} teve dose ou horário ajustado`,
+        label: prescriptionChanged ? `${supplementShown(sNew)} teve a prescrição ajustada` : `${supplementShown(sNew)} teve dose ou horário ajustado`,
         target_tab: "suplementos",
         target_anchor: `supplement-${slug(nm)}`,
         detail: parts.length > 0 ? parts.join(" · ") : null,
