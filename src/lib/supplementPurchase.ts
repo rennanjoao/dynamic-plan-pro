@@ -54,6 +54,15 @@ type AnySupp = {
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
+export const NO_TIMING = "Sem horário";
+
+/** Rótulo de horário como o aluno vê: sem "(jejum)", e "Outro"/vazio viram "Sem horário". */
+export function normalizeTiming(raw: unknown): string {
+  const t = str(raw);
+  if (!t || /^outros?$/i.test(t)) return NO_TIMING;
+  return t.replace(/\s*\(jejum\)\s*$/i, "");
+}
+
 /** Fórmula com cara de manipulação: vários ativos ("+") ou concentração/forma no texto. */
 const MANIPULATED_PATTERN = /\+|\bui\b|\bmcg\b|sublingual|manipulad/i;
 
@@ -78,23 +87,31 @@ export function persistedPurchaseType(s: AnySupp | null | undefined): Supplement
 
 // ─── Parser de fórmula ────────────────────────────────────────────────────────
 
-const FORM_WORDS = "c[aá]psulas?|sublinguais?|sublingual|gotas?|sach[eê]s?|p[oó]|comprimidos?";
-/** "(Sublingual)", "(Obs: Sublingual)", "(Forma: cápsula)" — só quando o parêntese é APENAS a forma. */
-const REDUNDANT_FORM_PAREN = new RegExp(`\\(\\s*(?:obs\\.?\\s*:?\\s*)?(?:forma\\s*:?\\s*)?(?:${FORM_WORDS})\\s*\\)`, "gi");
+/** Palavras que identificam cada forma farmacêutica num parêntese redundante. */
+const FORM_WORDS: Record<Exclude<PharmaceuticalForm, "outro">, string> = {
+  capsula: "c[aá]psulas?",
+  sublingual: "sublinguais|sublingual",
+  gotas: "gotas?",
+  sache: "sach[eê]s?",
+  po: "p[oó]",
+};
+
+/** "(Sublingual)", "(Obs: Sublingual)", "(Forma: sublingual)" — só quando o parêntese é APENAS a forma escolhida. */
+function redundantFormParen(form: string): RegExp | null {
+  const words = FORM_WORDS[form as keyof typeof FORM_WORDS];
+  return words ? new RegExp(`\\(\\s*(?:obs\\.?\\s*:?\\s*)?(?:forma\\s*:?\\s*)?(?:${words})\\s*\\)`, "gi") : null;
+}
 
 /**
  * Divide a fórmula por "+" em ativos. Com forma farmacêutica já escolhida, remove o parêntese
- * redundante que só repete a forma (ex.: "(Obs: Sublingual)"). "(B12)" e afins ficam intactos.
+ * redundante que só repete ESSA forma (ex.: "(Obs: Sublingual)" com Sublingual marcado). "(B12)" e
+ * qualquer parêntese que diga outra coisa ficam intactos.
  */
 export function parseFormulaActives(name: unknown, pharmaceuticalForm?: unknown): string[] {
-  const form = str(pharmaceuticalForm);
-  const cleanForm = form !== "" && form !== "outro";
+  const redundant = redundantFormParen(str(pharmaceuticalForm));
   return str(name)
     .split("+")
-    .map((part) => {
-      const p = cleanForm ? part.replace(REDUNDANT_FORM_PAREN, " ") : part;
-      return p.replace(/\s+/g, " ").trim();
-    })
+    .map((part) => (redundant ? part.replace(redundant, " ") : part).replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
 
@@ -111,26 +128,22 @@ export function supplementUsageLine(s: AnySupp): string {
   return str(s.dose) || str(s.posology);
 }
 
-/** Momento para exibir/copiar: refeição vinculada, ou o horário — sem "Outro"/vazio. */
+/** Momento para exibir/copiar: refeição vinculada, ou o horário — sem "(jejum)", "Outro" ou "Com refeição" solto. */
 export function supplementTimingLabel(s: AnySupp): string {
   const meal = str(s.mealRef);
   if (meal) return meal;
-  const t = str(s.timing);
-  return !t || /^outros?$/i.test(t) ? "" : t;
+  const t = normalizeTiming(s.timing);
+  return t === NO_TIMING || /^com refei[cç][aã]o$/i.test(t) ? "" : t;
 }
 
-/** Objetivos: chips novos; sem eles, cai no campo legado (exceto "outro"). */
+/** Objetivos: a escolha do coach (chips, mesmo vazia) vence; sem ela, cai no campo legado (exceto "outro"). */
 export function supplementGoals(s: AnySupp): string[] {
-  if (Array.isArray(s.goals)) {
-    const g = s.goals.filter((x): x is string => typeof x === "string" && x.trim() !== "");
-    if (g.length) return g;
-  }
-  const legacy = str(s.objective);
+  if (Array.isArray(s.goals)) return s.goals.filter((x): x is string => typeof x === "string" && x.trim() !== "");
   const LEGACY: Record<string, string> = {
     hipertrofia: "Hipertrofia", recuperacao: "Recuperação", emagrecimento: "Emagrecimento",
     performance: "Performance", saude_geral: "Saúde geral",
   };
-  return LEGACY[legacy] ? [LEGACY[legacy]] : [];
+  return LEGACY[str(s.objective)] ? [LEGACY[str(s.objective)]] : [];
 }
 
 // ─── Textos de cópia ──────────────────────────────────────────────────────────
@@ -153,10 +166,10 @@ export function buildManipulationQuote(items: AnySupp[]): string {
     const title = `${i + 1}) Fórmula${form ? ` ${form}` : ""}${qty ? ` — ${qty}` : ""}`;
     const actives = parseFormulaActives(s.name, s.pharmaceuticalForm);
     const lines = [title, ...actives.map((a) => `- ${a}`)];
+    // Só imprime a posologia quando existe (nunca usa o horário no lugar dela).
     const posology = str(s.posology) || str(s.dose);
     const when = supplementTimingLabel(s);
     if (posology) lines.push(`Posologia: ${posology}${when ? ` (${when})` : ""}`);
-    else if (when) lines.push(`Posologia: ${when}`);
     return lines.join("\n");
   });
   return `Olá! Gostaria de orçamento para manipulação:\n\n${blocks.join("\n\n")}`;
@@ -178,5 +191,6 @@ export const COPY_BUTTONS: Record<SupplementKind, { button: string; toast: strin
 
 export function buildCopyText(kind: SupplementKind, items: AnySupp[]): string {
   if (kind === "manipulacao") return buildManipulationQuote(items);
-  return buildPlainList(items, kind === "farmacia" ? "Lista para a farmácia:" : "Lista de suplementos:");
+  // Prontos e farmácia usam o mesmo formato enxuto de compra.
+  return buildPlainList(items, "Lista de suplementos:");
 }

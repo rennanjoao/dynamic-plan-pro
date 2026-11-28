@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildCopyText, buildManipulationQuote, groupByKind, parseFormulaActives, persistedPurchaseType,
-  resolveSupplementKind, supplementGoals, supplementUsageLine,
+  NO_TIMING, buildCopyText, buildManipulationQuote, groupByKind, normalizeTiming, parseFormulaActives,
+  persistedPurchaseType, resolveSupplementKind, supplementGoals, supplementTimingLabel, supplementUsageLine,
 } from "@/lib/supplementPurchase";
-import { SupplementSchema } from "@/lib/protocolSchema";
+import { ProtocolPayloadSchema, SupplementSchema } from "@/lib/protocolSchema";
 
 const FORMULA = "Vitamina D3 12.000 UI + Vitamina K2 MK7 300 mcg + Metilcobalamina (B12) 2 mg";
 
@@ -50,6 +50,16 @@ describe("leitura retrocompatível do tipo (purchaseType)", () => {
     }
   });
 
+  it("o parse do protocolo inteiro preserva os campos novos (Zod descarta chave desconhecida)", () => {
+    const supp = {
+      name: FORMULA, purchaseType: "manipulacao", pharmaceuticalForm: "sublingual", posology: "1 dose",
+      quoteQuantity: "60 doses", studentAlias: "Sublingual Manhã", goals: ["Imunidade", "Energia"],
+    };
+    const parsed = ProtocolPayloadSchema.parse({ setup: {}, supplements: [supp] });
+    expect(parsed.supplements[0]).toMatchObject(supp);
+    expect(() => SupplementSchema.parse({ name: "X", pharmaceuticalForm: "inventada" })).toThrow();
+  });
+
   it("ao editar, grava o tipo efetivo (nunca 'outros'/'produtos_naturais')", () => {
     expect(persistedPurchaseType({ purchaseType: "outros", name: FORMULA })).toBe("manipulacao");
     expect(persistedPurchaseType({ purchaseType: "produtos_naturais", name: "Spirulina" })).toBe("pronto");
@@ -67,6 +77,11 @@ describe("parser da fórmula manipulada", () => {
   it("com forma selecionada, remove só o parêntese redundante da forma", () => {
     const f = "Vitamina D3 12.000 UI (Obs: Sublingual) + Metilcobalamina (B12) 2 mg (sublingual)";
     expect(parseFormulaActives(f, "sublingual")).toEqual(["Vitamina D3 12.000 UI", "Metilcobalamina (B12) 2 mg"]);
+  });
+
+  it("só remove o parêntese da forma ESCOLHIDA (outro parêntese de forma fica)", () => {
+    expect(parseFormulaActives("A (Sublingual) + B", "capsula")).toEqual(["A (Sublingual)", "B"]);
+    expect(parseFormulaActives("A (Obs: tomar em jejum) + B", "sublingual")).toEqual(["A (Obs: tomar em jejum)", "B"]);
   });
 
   it("sem forma selecionada, não mexe no texto", () => {
@@ -126,7 +141,7 @@ describe("textos de cópia", () => {
         "- Vitamina D3 12.000 UI",
         "- Vitamina K2 MK7 300 mcg",
         "- Metilcobalamina (B12) 2 mg",
-        "Posologia: 1 dose (Ao acordar (jejum))",
+        "Posologia: 1 dose (Ao acordar)",
       ].join("\n"),
     );
   });
@@ -152,15 +167,44 @@ describe("textos de cópia", () => {
     const txt = buildManipulationQuote([{ name: "A + B", posology: "1 dose", timing: "Outro" }]);
     expect(txt).toContain("Posologia: 1 dose");
     expect(txt).not.toContain("Outro");
+    expect(txt).not.toContain("()");
+  });
+
+  it("momento vazio / 'Sem horário' / 'Com refeição' solto: posologia sem parênteses", () => {
+    for (const timing of ["", "Sem horário", "Com refeição"]) {
+      const txt = buildManipulationQuote([{ name: "A + B", posology: "1 dose", timing }]);
+      expect(txt).toMatch(/Posologia: 1 dose$/);
+    }
+  });
+
+  it("sem posologia nem dose: não imprime a linha de posologia (nunca usa o horário no lugar)", () => {
+    const txt = buildManipulationQuote([{ name: "A + B", timing: "Manhã" }]);
+    expect(txt).not.toContain("Posologia");
   });
 
   it("prontos e farmácia: lista enxuta '- Nome — Dose'", () => {
     expect(buildCopyText("pronto", [{ name: "Creatina Monohidratada", dose: "5g" }, { name: "Ômega 3", dose: "2 cápsulas" }])).toBe(
       "Lista de suplementos:\n- Creatina Monohidratada — 5g\n- Ômega 3 — 2 cápsulas",
     );
+    // Farmácia usa o mesmo formato enxuto dos prontos.
     expect(buildCopyText("farmacia", [{ name: "Dipirona", dose: "1 cp" }, { name: "Vitamina C" }])).toBe(
-      "Lista para a farmácia:\n- Dipirona — 1 cp\n- Vitamina C",
+      "Lista de suplementos:\n- Dipirona — 1 cp\n- Vitamina C",
     );
+  });
+});
+
+describe("horário exibido/copiado", () => {
+  it("normalizeTiming: '(jejum)' sai; 'Outro'/vazio viram 'Sem horário'", () => {
+    expect(normalizeTiming("Ao acordar (jejum)")).toBe("Ao acordar");
+    expect(normalizeTiming(" Pós-treino ")).toBe("Pós-treino");
+    for (const raw of ["Outro", "outros", "", "  ", undefined, null]) expect(normalizeTiming(raw)).toBe(NO_TIMING);
+  });
+
+  it("supplementTimingLabel: refeição vinculada vence; sem horário e 'Com refeição' solto viram vazio", () => {
+    expect(supplementTimingLabel({ timing: "Com refeição", mealRef: "Almoço" })).toBe("Almoço");
+    expect(supplementTimingLabel({ timing: "Ao acordar (jejum)" })).toBe("Ao acordar");
+    for (const timing of ["Outro", "", "Sem horário", "Com refeição"]) expect(supplementTimingLabel({ timing })).toBe("");
+    expect(supplementTimingLabel({})).toBe("");
   });
 });
 
@@ -176,5 +220,10 @@ describe("exibição ao aluno", () => {
     expect(supplementGoals({ objective: "hipertrofia" })).toEqual(["Hipertrofia"]);
     expect(supplementGoals({ objective: "outro" })).toEqual([]);
     expect(supplementGoals({})).toEqual([]);
+  });
+
+  it("objetivos: a escolha explícita do coach vence o legado, mesmo vazia", () => {
+    expect(supplementGoals({ goals: [], objective: "performance" })).toEqual([]);
+    expect(supplementGoals({ goals: ["", "  ", "Sono"], objective: "performance" })).toEqual(["Sono"]);
   });
 });

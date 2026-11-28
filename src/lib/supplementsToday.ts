@@ -13,7 +13,10 @@
  *    "Ao acordar (jejum)" = "Ao acordar"; "Outro"/vazio = "Sem horário" (o aluno nunca vê "Outro").
  */
 
-import { resolveSupplementKind, supplementUsageLine } from "@/lib/supplementPurchase";
+import { NO_TIMING, normalizeTiming, resolveSupplementKind, supplementUsageLine } from "@/lib/supplementPurchase";
+
+// Fonte única no domínio; reexportados aqui porque a tela e os testes já importam daqui.
+export { NO_TIMING, normalizeTiming };
 
 export interface TodaySupplementItem {
   name: string;
@@ -34,15 +37,6 @@ export interface TodaySupplementGroup {
 }
 
 export const TIMING_ORDER = ["Ao acordar", "Manhã", "Pré-treino", "Intra-treino", "Pós-treino", "Tarde", "Noite", "Antes de dormir"];
-export const NO_TIMING = "Sem horário";
-
-/** Rótulo de horário como o aluno vê: sem "(jejum)", e "Outro"/vazio viram "Sem horário". */
-export function normalizeTiming(raw: unknown): string {
-  const t = typeof raw === "string" ? raw.trim() : "";
-  if (!t || /^outros?$/i.test(t)) return NO_TIMING;
-  return t.replace(/\s*\(jejum\)\s*$/i, "");
-}
-
 type AnySupp = {
   name?: unknown; dose?: unknown; timing?: unknown; mealRef?: unknown; weeklyFrequency?: unknown;
   purchaseType?: unknown; pharmaceuticalForm?: unknown; posology?: unknown; studentAlias?: unknown;

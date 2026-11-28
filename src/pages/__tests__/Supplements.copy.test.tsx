@@ -57,10 +57,18 @@ describe("Suplementos prescritos — visão do aluno", () => {
     expect(screen.queryByText(/Outros?$/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /Copiar Manipulação para Cotação/ }));
-    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("1) Fórmula Sublingual — 60 doses\n- Vitamina D3 12.000 UI\n- Vitamina K2 MK7 300 mcg\n- Metilcobalamina (B12) 2 mg\nPosologia: 1 dose (Ao acordar (jejum))"));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("1) Fórmula Sublingual — 60 doses\n- Vitamina D3 12.000 UI\n- Vitamina K2 MK7 300 mcg\n- Metilcobalamina (B12) 2 mg\nPosologia: 1 dose (Ao acordar)"));
 
     fireEvent.click(screen.getByRole("button", { name: /Copiar Suplementos Prontos/ }));
     expect(writeText).toHaveBeenLastCalledWith("Lista de suplementos:\n- Creatina Monohidratada — 5g\n- Ômega 3 — 2 cápsulas");
+  });
+
+  it("Farmácia copia no mesmo formato enxuto dos prontos", async () => {
+    payload = { guidelines: {}, supplements: [{ name: "Dipirona", dose: "1 cp", purchaseType: "farmacia" }, { name: "Vitamina C", purchaseType: "farmacia" }] };
+    renderPage();
+    await openSupplements();
+    fireEvent.click(await screen.findByRole("button", { name: /Copiar Farmácia/ }));
+    expect(writeText).toHaveBeenLastCalledWith("Lista de suplementos:\n- Dipirona — 1 cp\n- Vitamina C");
   });
 
   it("legado com purchaseType 'outros' e fórmula sem dose aparece como manipulação", async () => {
@@ -95,5 +103,39 @@ describe("Suplementos prescritos — visão do aluno", () => {
     expect(within(item).getByText(/Sublingual • 1 dose/)).toBeTruthy();
     expect(within(item).getByText(/Metilcobalamina \(B12\) 2 mg/)).toBeTruthy();
     expect(screen.getAllByText("Zinco + Selênio 200 mcg").length).toBeGreaterThan(0);
+  });
+
+  it("'Ver fórmula' de fórmula com 1 ativo mostra o ativo sem o parêntese da forma", async () => {
+    payload = {
+      guidelines: {},
+      supplements: [{ name: "Melatonina 0,21 mg (Obs: Sublingual)", purchaseType: "manipulacao", pharmaceuticalForm: "sublingual", posology: "1 dose", studentAlias: "Sono" }],
+    };
+    renderPage();
+    await openSupplements();
+    const item = (await screen.findByText("Ver fórmula")).closest("li")!;
+    expect(within(item).getByText("Melatonina 0,21 mg")).toBeTruthy();
+    expect(within(item).queryByText(/Obs:/)).toBeNull();
+  });
+
+  it("item ligado a uma refeição mostra 'Com <refeição>' na lista", async () => {
+    payload = { guidelines: {}, supplements: [{ name: "Ômega 3", dose: "2 cápsulas", purchaseType: "pronto", timing: "Com refeição", mealRef: "Almoço" }] };
+    renderPage();
+    await openSupplements();
+    expect((await screen.findAllByText("Com Almoço")).length).toBeGreaterThan(0);
+  });
+
+  it("horário 'Outro' vira 'Sem horário' e nunca aparece 'Outro' para o aluno", async () => {
+    payload = {
+      guidelines: {},
+      supplements: [
+        { name: "Dipirona", dose: "1 cp", purchaseType: "farmacia", timing: "Outro" },
+        { name: "A + B", purchaseType: "manipulacao", pharmaceuticalForm: "outro", posology: "1 dose", timing: "Outro" },
+      ],
+    };
+    renderPage();
+    await openSupplements();
+    expect((await screen.findAllByText("Sem horário")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Outros?$/)).toBeNull();
+    expect(screen.queryByText(/• Outro/)).toBeNull();
   });
 });

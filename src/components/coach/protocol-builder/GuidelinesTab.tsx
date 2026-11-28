@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { ProtocolPayload, SUPPLEMENT_PURCHASE_TYPES } from "@/lib/protocolSchema";
 import {
   PHARMACEUTICAL_FORMS, QUOTE_QUANTITY_PRESETS, SUPPLEMENT_GOAL_CHIPS,
-  persistedPurchaseType, resolveSupplementKind, supplementGoals,
+  persistedPurchaseType, resolveSupplementKind, supplementGoals, supplementUsageLine,
   type SupplementKind,
 } from "@/lib/supplementPurchase";
 import { GuidelinesTemplateQuickPicker } from "@/components/coach/GuidelinesTemplateQuickPicker";
@@ -103,17 +103,37 @@ export function GuidelinesTab({ payload, setPayload, coachId = null, onOpenTempl
 
 // ─── Auxiliares da seção de suplementos ─────────────────────────────────────
 
-/** Textarea que cresce com o texto (sem scroll horizontal) — para fórmulas longas. */
+/**
+ * Textarea que cresce com o texto (sem scroll horizontal) — para fórmulas longas.
+ * Remede também quando a LARGURA muda (rotação do celular, redimensionar, fonte web carregando):
+ * medir só ao digitar deixava a última linha cortada quando a quebra de linha mudava depois.
+ */
 function AutoGrowTextarea({
   value, onChange, placeholder, className,
 }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
+  const fit = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [value]);
+  }, []);
+  useLayoutEffect(fit, [value, fit]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    void (document as Document & { fonts?: { ready?: Promise<unknown> } }).fonts?.ready?.then(fit);
+    if (typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        fit();
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fit]);
   return (
     <Textarea
       ref={ref}
@@ -128,8 +148,22 @@ function AutoGrowTextarea({
 
 const MOMENTS = ["Ao acordar (jejum)", "Manhã", "Tarde", "Noite", "Antes de dormir"];
 const TRAINING_MOMENTS = ["Pré-treino", "Intra-treino", "Pós-treino"];
-const NO_TIMING = "__none__";
+const SCHEDULE_OPTIONS = [...MOMENTS, ...TRAINING_MOMENTS];
+const NO_SCHEDULE = "__none__";
 const MEAL_PREFIX = "meal:";
+const GOAL_CHIPS: readonly string[] = SUPPLEMENT_GOAL_CHIPS;
+
+const trim = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * Horário gravado que não é uma das opções atuais (protocolo antigo ou importado, ex.: "Antes do treino").
+ * O select o mostra como está — em vez de fingir "sem horário" — e ele só some quando o coach escolher outro.
+ * "Outro"/vazio continuam valendo "sem horário" (é o que o aluno vê).
+ */
+const legacyTimingOf = (raw: unknown, known: string[]) => {
+  const v = trim(raw);
+  return v && !/^outros?$/i.test(v) && !known.includes(v) ? v : "";
+};
 
 // ─── SupplementsSection ──────────────────────────────────────────────────────
 
@@ -181,7 +215,13 @@ function SupplementsSection({
   };
 
   const addSupplement = () => {
-    setExpanded((prev) => new Set(prev).add(supplements.length));
+    // Com 1 item o card ficava sempre aberto; ao entrar o 2º, o 1º continua aberto (não "some" na cara do coach).
+    setExpanded((prev) => {
+      const n = new Set(prev);
+      if (supplements.length === 1) n.add(0);
+      n.add(supplements.length);
+      return n;
+    });
     setSupplements([
       ...supplements,
       { name: "", dose: "", timing: "", notes: "", mealRef: "", objective: "outro", needsPurchase: true, purchaseType: "manipulacao", posology: "1 dose" } as any,
@@ -256,7 +296,8 @@ function SupplementsSection({
     setCombos(n);
   };
 
-  const COMBO_TIMINGS = [...MOMENTS, ...TRAINING_MOMENTS];
+  const COMBO_TIMINGS = SCHEDULE_OPTIONS;
+  const mealNames = (payload.meals ?? []).map((mm, mi) => mm.name || `Refeição ${mi + 1}`);
 
   // Dias da semana (opcional): o item só aparece em "Hoje" nos dias marcados.
   const WEEKDAYS = [
@@ -275,24 +316,38 @@ function SupplementsSection({
     // Default true: itens antigos (sem o campo) também entram na cotação/compra.
     const needsPurchase = s.needsPurchase !== false;
     const goals = supplementGoals(s);
-    const detailsFilled = !!(s.studentAlias?.trim() || (Array.isArray(s.goals) && s.goals.length) || weekly.length);
+    // Objetivo antigo (campo `objective` sem chip correspondente): só aviso, até o coach escolher os chips.
+    const legacyGoals = Array.isArray(s.goals) ? [] : goals.filter((g) => !GOAL_CHIPS.includes(g));
+    const detailsFilled = !!(trim(s.studentAlias) || goals.length || weekly.length);
     const toggleDay = (d: string) =>
       updSupp(si, { weeklyFrequency: weekly.includes(d) ? weekly.filter((x) => x !== d) : [...weekly, d] });
     const toggleGoal = (g: string) => {
-      const cur: string[] = Array.isArray(s.goals) ? s.goals : [];
-      updSupp(si, { goals: cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g] });
+      // Base = escolha explícita do coach; em item antigo, os chips que já aparecem marcados (senão o 1º clique "não faz nada").
+      const base: string[] = Array.isArray(s.goals) ? s.goals : goals.filter((x) => GOAL_CHIPS.includes(x));
+      updSupp(si, { goals: base.includes(g) ? base.filter((x) => x !== g) : [...base, g] });
     };
-    const setKind = (k: SupplementKind) =>
-      updSupp(si, { purchaseType: k, ...(k === "manipulacao" && !(s.posology ?? s.dose) ? { posology: "1 dose" } : {}) });
+
+    // Trocar o tipo leva a posologia/dose junto — nada fica escondido num campo que o card novo não mostra.
+    const setKind = (k: SupplementKind) => {
+      const usage = trim(s.posology) || trim(s.dose);
+      if (k === "manipulacao") updSupp(si, { purchaseType: k, posology: usage || "1 dose" });
+      else if (k === kind) updSupp(si, { purchaseType: k });
+      else updSupp(si, { purchaseType: k, dose: trim(s.dose) || usage, posology: undefined });
+    };
 
     // Agendamento unificado: momento do dia / refeição da dieta / treino num único select.
-    const scheduleValue = s.mealRef ? `${MEAL_PREFIX}${s.mealRef}` : [...MOMENTS, ...TRAINING_MOMENTS].includes(s.timing) ? s.timing : NO_TIMING;
+    const mealRef = trim(s.mealRef);
+    const staleMeal = !!mealRef && !mealNames.includes(mealRef);
+    const legacyTiming = mealRef ? "" : legacyTimingOf(s.timing, SCHEDULE_OPTIONS);
+    const scheduleValue = mealRef
+      ? `${MEAL_PREFIX}${mealRef}`
+      : legacyTiming || (SCHEDULE_OPTIONS.includes(s.timing) ? s.timing : NO_SCHEDULE);
     const setSchedule = (v: string) => {
-      if (v === NO_TIMING) updSupp(si, { timing: "", mealRef: "" });
+      if (v === NO_SCHEDULE) updSupp(si, { timing: "", mealRef: "" });
       else if (v.startsWith(MEAL_PREFIX)) updSupp(si, { timing: "Com refeição", mealRef: v.slice(MEAL_PREFIX.length) });
       else updSupp(si, { timing: v, mealRef: "" });
     };
-    const scheduleLabel = s.mealRef ? `Com ${s.mealRef}` : scheduleValue !== NO_TIMING ? s.timing : "";
+    const scheduleLabel = mealRef ? `Com ${mealRef}` : scheduleValue !== NO_SCHEDULE ? s.timing : "";
 
     return (
       <Card key={si} className="bg-card/60 border-border p-3">
@@ -390,23 +445,17 @@ function SupplementsSection({
                   <Input
                     value={s.posology ?? s.dose ?? ""}
                     onChange={(e) => updSupp(si, { posology: e.target.value })}
-                    placeholder="Posologia (ex.: 1 dose)"
+                    placeholder="Posologia (1 dose)"
                     className="h-8 text-xs"
                     aria-label="Posologia"
                   />
-                  <div className="flex gap-1">
-                    <Input
-                      value={s.quoteQuantity ?? ""}
-                      onChange={(e) => updSupp(si, { quoteQuantity: e.target.value })}
-                      placeholder="Qtd. cotação"
-                      className="h-8 text-xs min-w-0"
-                      aria-label="Quantidade para cotação"
-                      list={`quote-qty-${si}`}
-                    />
-                    <datalist id={`quote-qty-${si}`}>
-                      {QUOTE_QUANTITY_PRESETS.map((q) => <option key={q} value={q} />)}
-                    </datalist>
-                  </div>
+                  <Input
+                    value={s.quoteQuantity ?? ""}
+                    onChange={(e) => updSupp(si, { quoteQuantity: e.target.value })}
+                    placeholder="Qtd. cotação"
+                    className="h-8 text-xs min-w-0"
+                    aria-label="Quantidade para cotação"
+                  />
                 </div>
                 <div className="flex gap-1 flex-wrap">
                   {QUOTE_QUANTITY_PRESETS.map((q) => (
@@ -444,9 +493,11 @@ function SupplementsSection({
             {/* Agendamento unificado + observação de uso */}
             <div className="grid grid-cols-2 gap-2">
               <Select value={scheduleValue} onValueChange={setSchedule}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Quando tomar" /></SelectTrigger>
+                <SelectTrigger className="h-8 text-xs" aria-label="Quando tomar"><SelectValue placeholder="Quando tomar" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_TIMING} className="text-xs">— sem horário —</SelectItem>
+                  <SelectItem value={NO_SCHEDULE} className="text-xs">— sem horário —</SelectItem>
+                  {legacyTiming && <SelectItem value={legacyTiming} className="text-xs">{legacyTiming} (atual)</SelectItem>}
+                  {staleMeal && <SelectItem value={`${MEAL_PREFIX}${mealRef}`} className="text-xs">{mealRef} (fora da dieta)</SelectItem>}
                   <SelectGroup>
                     <SelectLabel className="text-[10px]">Momentos do dia</SelectLabel>
                     {MOMENTS.map((t) => <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>)}
@@ -454,14 +505,11 @@ function SupplementsSection({
                   {(payload.meals ?? []).length > 0 && (
                     <SelectGroup>
                       <SelectLabel className="text-[10px]">Refeições da dieta</SelectLabel>
-                      {(payload.meals ?? []).map((mm, mi) => {
-                        const nm = mm.name || `Refeição ${mi + 1}`;
-                        return (
-                          <SelectItem key={mi} value={`${MEAL_PREFIX}${nm}`} className="text-xs">
-                            {nm}{mm.time ? ` (${mm.time})` : ""}
-                          </SelectItem>
-                        );
-                      })}
+                      {(payload.meals ?? []).map((mm, mi) => (
+                        <SelectItem key={mi} value={`${MEAL_PREFIX}${mealNames[mi]}`} className="text-xs">
+                          {mealNames[mi]}{mm.time ? ` (${mm.time})` : ""}
+                        </SelectItem>
+                      ))}
                     </SelectGroup>
                   )}
                   <SelectGroup>
@@ -473,7 +521,7 @@ function SupplementsSection({
               <Input
                 value={s.notes ?? ""}
                 onChange={(e) => updSupp(si, { notes: e.target.value })}
-                placeholder="Ex.: 30 min após / com refeição gordurosa"
+                placeholder="Observação de uso"
                 className="h-8 text-xs"
                 aria-label="Observação de uso"
               />
@@ -517,6 +565,9 @@ function SupplementsSection({
                       </button>
                     ))}
                   </div>
+                  {legacyGoals.length > 0 && (
+                    <p className="text-[10px] text-muted-foreground mt-1">Objetivo anterior: {legacyGoals.join(", ")}</p>
+                  )}
                 </div>
                 <div>
                   <Label className="text-[11px] text-muted-foreground">Dias da semana (vazio = todos os dias)</Label>
@@ -592,12 +643,17 @@ function SupplementsSection({
               className="h-8 text-xs font-semibold"
             />
             <Select
-              value={COMBO_TIMINGS.includes(c.timing) ? c.timing : NO_TIMING}
-              onValueChange={(v) => updCombo(ci, { timing: v === NO_TIMING ? "" : v })}
+              value={legacyTimingOf(c.timing, COMBO_TIMINGS) || (COMBO_TIMINGS.includes(c.timing) ? c.timing : NO_SCHEDULE)}
+              onValueChange={(v) => updCombo(ci, { timing: v === NO_SCHEDULE ? "" : v })}
             >
-              <SelectTrigger className="h-8 text-xs w-40"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 text-xs w-40" aria-label="Horário do combo"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value={NO_TIMING} className="text-xs">— sem horário —</SelectItem>
+                <SelectItem value={NO_SCHEDULE} className="text-xs">— sem horário —</SelectItem>
+                {legacyTimingOf(c.timing, COMBO_TIMINGS) && (
+                  <SelectItem value={legacyTimingOf(c.timing, COMBO_TIMINGS)} className="text-xs">
+                    {legacyTimingOf(c.timing, COMBO_TIMINGS)} (atual)
+                  </SelectItem>
+                )}
                 {COMBO_TIMINGS.map((t) => (
                   <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>
                 ))}
@@ -660,6 +716,7 @@ function SupplementsSection({
                 )}
                 {unboundIndexes.map((i) => {
                   const s = supplements[i];
+                  const usage = supplementUsageLine(s as any);
                   return (
                     <label
                       key={i}
@@ -672,8 +729,8 @@ function SupplementsSection({
                         className="accent-primary mt-0.5 shrink-0"
                       />
                       <span className="flex-1 min-w-0 whitespace-pre-wrap break-words">
-                        {s.name || <span className="italic text-muted-foreground">(sem nome)</span>}
-                        {s.dose ? <span className="text-muted-foreground"> — {s.dose}</span> : null}
+                        {trim((s as any).studentAlias) || s.name || <span className="italic text-muted-foreground">(sem nome)</span>}
+                        {usage ? <span className="text-muted-foreground"> — {usage}</span> : null}
                       </span>
                     </label>
 

@@ -285,9 +285,12 @@ export default function Supplements() {
                     <div className="text-xs text-foreground/85 mt-1 break-words whitespace-pre-wrap">
                       {actives.length > 1
                         ? actives.map((a, ai) => <p key={ai}>• {a}</p>)
-                        : s.name}
+                        : actives[0] ?? s.name}
                     </div>
                   </details>
+                )}
+                {typeof s.mealRef === "string" && s.mealRef.trim() && (
+                  <p className="text-[11px] text-muted-foreground pl-3 mt-0.5">Com {s.mealRef.trim()}</p>
                 )}
                 {days.length > 0 && (
                   <p className="text-[11px] text-muted-foreground pl-3 mt-0.5">
