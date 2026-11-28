@@ -7,6 +7,3 @@ project_id = "firqzdnmwfhcbykixxbu"
 [functions.mercadopago-webhook]
 verify_jwt = false
 
-# Legado: mantido apenas enquanto houver histórico do Infinity Pay.
-[functions.infinitepay-webhook]
-verify_jwt = false
