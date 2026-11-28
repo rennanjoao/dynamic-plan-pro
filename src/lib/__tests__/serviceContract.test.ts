@@ -186,7 +186,10 @@ describe("planos só de acesso e ajuste avulso", () => {
 
   it("regra de atraso: aviso desde o vencimento e pausa depois de 7 dias", () => {
     const t = contractToText(CONTRACT_TITLE, renderContract({ party, catalog, pricing: null, student: { name: "Ana", cpf: "52998224725" } }));
-    expect(t).toMatch(/depois de 7 dias de atraso, o acesso ao app fica pausado até a regularização/);
+    expect(t).toMatch(/depois de 7 dias de atraso, o acesso ao app fica pausado/);
+    expect(t).toMatch(/não há multa nem juros/i);
+    expect(t).not.toMatch(/2%|1% ao mês|IPCA/);
+    expect(t).toMatch(/prazo do plano começa na primeira vez em que o CONTRATANTE abre o protocolo/);
     expect(t).not.toMatch(/10 dias de atraso/);
   });
 

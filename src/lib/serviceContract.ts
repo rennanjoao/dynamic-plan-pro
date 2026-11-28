@@ -253,7 +253,8 @@ export function renderContract(i: ContractInput): ContractSection[] {
   const priceLines = [
     ...(table.length ? [`Valores dos planos na data do aceite: ${table.join("; ")}.`] : []),
     ...planLines,
-    "Em caso de atraso: multa de 2%, juros de 1% ao mês e correção pelo IPCA. O aviso de pagamento aparece no app a partir do vencimento; depois de 7 dias de atraso, o acesso ao app fica pausado até a regularização.",
+    "O prazo do plano começa na primeira vez em que o CONTRATANTE abre o protocolo no app.",
+    "Em caso de atraso: não há multa nem juros. O aviso de pagamento aparece no app a partir do vencimento; depois de 7 dias de atraso, o acesso ao app fica pausado. Se o plano vencer, o CONTRATANTE renova quando quiser.",
   ];
   const priceItems = priceLines.map((t, k) => `7.${k + 1} ${t}`);
 
