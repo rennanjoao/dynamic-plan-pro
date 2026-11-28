@@ -183,10 +183,20 @@ export const SupplementSchema = z.object({
   // coach desmarca apenas os que não precisam ser comprados agora. Itens
   // antigos (sem o campo) também caem no default true.
   needsPurchase: z.boolean().optional().default(true),
-  // Tipo de estabelecimento onde o item deve ser adquirido — só relevante
-  // quando needsPurchase é true; usado para agrupar os botões de cópia do
-  // aluno por categoria. Itens antigos caem no default "outros".
-  purchaseType: z.enum(["farmacia", "manipulacao", "produtos_naturais", "outros"]).optional().default("outros"),
+  // Tipo do item e onde adquirir — FONTE ÚNICA (não existe `sourceType`). O editor grava sempre
+  // "manipulacao" | "pronto" | "farmacia". Leitura retrocompatível em supplementPurchase.ts:
+  // "produtos_naturais" → Pronto; "outros"/ausente → inferido (fórmula manipulada ou Pronto).
+  purchaseType: z.enum(["manipulacao", "pronto", "farmacia", "produtos_naturais", "outros"]).optional().default("outros"),
+  // ── Campos opcionais para fórmulas manipuladas (sem default: protocolos antigos não os têm) ──
+  pharmaceuticalForm: z.enum(["capsula", "sublingual", "gotas", "sache", "po", "outro"]).optional(),
+  /** Posologia (ex.: "1 dose", "2 cápsulas", "10 gotas"). */
+  posology: z.string().optional(),
+  /** Quantidade para cotação (ex.: "30 doses", "60 doses"). */
+  quoteQuantity: z.string().optional(),
+  /** Apelido curto no checklist diário do aluno (ex.: "Sublingual Manhã"). */
+  studentAlias: z.string().optional(),
+  /** Objetivos em chips; sem eles vale o campo legado `objective`. */
+  goals: z.array(z.string()).optional(),
 });
 
 // Combo de suplementos — agrupa múltiplos itens com um nome + horário/momento único.
@@ -208,14 +218,13 @@ export const SUPPLEMENT_OBJECTIVES = [
   { value: "outro",          label: "Outro" },
 ] as const;
 
-// Tipo de estabelecimento onde um suplemento marcado para compra/cotação
-// deve ser adquirido. Usado tanto no builder do coach (GuidelinesTab.tsx)
-// quanto nos botões de cópia agrupados do aluno (Supplements.tsx).
+// Tipo do suplemento prescrito (segmentado no builder do coach — GuidelinesTab.tsx — e usado
+// para agrupar os botões de cópia do aluno — Supplements.tsx). Valores legados
+// ("produtos_naturais", "outros") só são LIDOS; ver supplementPurchase.ts.
 export const SUPPLEMENT_PURCHASE_TYPES = [
-  { value: "farmacia",          label: "Farmácia" },
-  { value: "manipulacao",       label: "Manipulação" },
-  { value: "produtos_naturais", label: "Produtos Naturais" },
-  { value: "outros",            label: "Outros" },
+  { value: "manipulacao", label: "Manipulado" },
+  { value: "pronto",      label: "Pronto" },
+  { value: "farmacia",    label: "Farmácia" },
 ] as const;
 
 export const MealMacrosSchema = z.object({

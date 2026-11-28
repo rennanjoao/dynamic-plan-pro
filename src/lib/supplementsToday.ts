@@ -7,14 +7,22 @@
  *    (ex.: manipulado só seg/qua/sex).
  *  - Item sem dias marcados vale todos os dias.
  *  - Itens agrupados em combo aparecem dentro do combo, no horário do combo.
- *  - Ordem do dia: Ao acordar → Manhã → Pré-treino → Pós-treino → Tarde →
- *    Noite → Antes de dormir → outros horários → sem horário.
+ *  - Ordem do dia: Ao acordar → Manhã → Pré-treino → Intra-treino → Pós-treino →
+ *    Tarde → Noite → Antes de dormir → outros horários → sem horário.
+ *  - O agendamento do editor (momentos do dia, refeição da dieta, treino) é normalizado:
+ *    "Ao acordar (jejum)" = "Ao acordar"; "Outro"/vazio = "Sem horário" (o aluno nunca vê "Outro").
  */
+
+import { resolveSupplementKind, supplementUsageLine } from "@/lib/supplementPurchase";
 
 export interface TodaySupplementItem {
   name: string;
   dose: string;
   mealRef: string;
+  /** Apelido do checklist do aluno (só quando preenchido). */
+  alias?: string;
+  /** "Sublingual • 1 dose" — só para manipulados (prontos/farmácia usam `dose`). */
+  usage?: string;
 }
 
 export interface TodaySupplementGroup {
@@ -25,11 +33,19 @@ export interface TodaySupplementGroup {
   items: TodaySupplementItem[];
 }
 
-export const TIMING_ORDER = ["Ao acordar", "Manhã", "Pré-treino", "Pós-treino", "Tarde", "Noite", "Antes de dormir"];
-const NO_TIMING = "Sem horário";
+export const TIMING_ORDER = ["Ao acordar", "Manhã", "Pré-treino", "Intra-treino", "Pós-treino", "Tarde", "Noite", "Antes de dormir"];
+export const NO_TIMING = "Sem horário";
+
+/** Rótulo de horário como o aluno vê: sem "(jejum)", e "Outro"/vazio viram "Sem horário". */
+export function normalizeTiming(raw: unknown): string {
+  const t = typeof raw === "string" ? raw.trim() : "";
+  if (!t || /^outros?$/i.test(t)) return NO_TIMING;
+  return t.replace(/\s*\(jejum\)\s*$/i, "");
+}
 
 type AnySupp = {
   name?: unknown; dose?: unknown; timing?: unknown; mealRef?: unknown; weeklyFrequency?: unknown;
+  purchaseType?: unknown; pharmaceuticalForm?: unknown; posology?: unknown; studentAlias?: unknown;
 };
 type AnyCombo = { name?: unknown; timing?: unknown; supplementIndexes?: unknown };
 
@@ -40,7 +56,7 @@ export function takesToday(s: AnySupp, dayKey: string): boolean {
   return days.length === 0 || days.includes(dayKey);
 }
 
-function timingRank(t: string): number {
+export function timingRank(t: string): number {
   const i = TIMING_ORDER.indexOf(t);
   if (i >= 0) return i;
   return t === NO_TIMING ? 1000 : 500;
@@ -53,7 +69,15 @@ export function supplementsForToday(
 ): TodaySupplementGroup[] {
   const list = Array.isArray(supplements) ? supplements : [];
   const comboList = Array.isArray(combos) ? combos : [];
-  const toItem = (s: AnySupp): TodaySupplementItem => ({ name: str(s.name), dose: str(s.dose), mealRef: str(s.mealRef) });
+  const toItem = (s: AnySupp): TodaySupplementItem => {
+    const alias = str(s.studentAlias);
+    const usage = resolveSupplementKind(s) === "manipulacao" ? supplementUsageLine(s) : "";
+    return {
+      name: str(s.name), dose: str(s.dose), mealRef: str(s.mealRef),
+      ...(alias ? { alias } : {}),
+      ...(usage ? { usage } : {}),
+    };
+  };
 
   const bound = new Set<number>();
   const groups: TodaySupplementGroup[] = [];
@@ -65,13 +89,13 @@ export function supplementsForToday(
       .map((i) => list[i])
       .filter((s): s is AnySupp => !!s && !!str(s.name) && takesToday(s, dayKey))
       .map(toItem);
-    if (items.length) groups.push({ timing: str(c.timing) || NO_TIMING, comboName: str(c.name) || undefined, items });
+    if (items.length) groups.push({ timing: normalizeTiming(c.timing), comboName: str(c.name) || undefined, items });
   });
 
   const byTiming = new Map<string, TodaySupplementItem[]>();
   list.forEach((s, i) => {
     if (bound.has(i) || !s || !str(s.name) || !takesToday(s, dayKey)) return;
-    const t = str(s.timing) || NO_TIMING;
+    const t = normalizeTiming(s.timing);
     byTiming.set(t, [...(byTiming.get(t) ?? []), toItem(s)]);
   });
   byTiming.forEach((items, timing) => groups.push({ timing, items }));

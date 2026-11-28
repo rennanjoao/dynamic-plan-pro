@@ -9,6 +9,7 @@
  * se a refeição participa do ciclo e dimensionando resíduos (proteína/gordura) da fonte de carbo.
  */
 
+import { supplementUsageLine } from "@/lib/supplementPurchase";
 import { createContext, useContext, useEffect, useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import { Clock, Flame, Dna, Wheat, Droplets, Salad, Check } from "lucide-react";
@@ -622,8 +623,8 @@ function MealCard({
               </p>
               {linkedSupps.map((s: any, i: number) => (
                 <p key={i} className="text-xs text-foreground/90">
-                  <span className="font-semibold">{s.name}</span>
-                  {s.dose ? ` · ${s.dose}` : ""}
+                  <span className="font-semibold">{s.studentAlias?.trim() || s.name}</span>
+                  {(supplementUsageLine(s) || s.dose) ? ` · ${supplementUsageLine(s) || s.dose}` : ""}
                   {s.notes ? (
                     <span className="text-muted-foreground"> — {s.notes}</span>
                   ) : null}

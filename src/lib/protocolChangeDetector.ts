@@ -22,6 +22,7 @@
  * Toda a lógica de gramática/labels em português continua aqui — o
  * `ProtocolBuilder` só chama essas duas funções e grava o resultado.
  */
+import { SUPPLEMENT_KIND_LABEL, resolveSupplementKind } from "@/lib/supplementPurchase";
 import { slug } from "./slug";
 
 export type ChangeCategory = "treino" | "dieta" | "suplemento" | "diretriz" | "geral";
@@ -509,13 +510,24 @@ export function detectProtocolChanges(
     const nEntry = nSupByName.get(k);
     if (!nEntry) continue;
     const sNew = nEntry.item;
-    const doseChanged = s(sOld.dose) !== s(sNew.dose);
-    const timingChanged = s(sOld.timing) !== s(sNew.timing);
+    // Dose e posologia contam como "dose" (manipulado usa posologia no lugar da dose).
+    const doseChanged = s(sOld.dose) !== s(sNew.dose) || s(sOld.posology) !== s(sNew.posology);
+    const timingChanged = s(sOld.timing) !== s(sNew.timing) || s(sOld.mealRef) !== s(sNew.mealRef);
     const notesChanged = s(sOld.notes) !== s(sNew.notes);
+    // Campos novos: comparados pelo valor EFETIVO (tipo inferido p/ legados), então um protocolo
+    // antigo sem os campos — ou regravado com o mesmo tipo inferido — não gera falso positivo.
+    const kindChanged = resolveSupplementKind(sOld) !== resolveSupplementKind(sNew);
+    const formChanged = s(sOld.pharmaceuticalForm) !== s(sNew.pharmaceuticalForm);
+    const quoteChanged = s(sOld.quoteQuantity) !== s(sNew.quoteQuantity);
+    const aliasChanged = s(sOld.studentAlias) !== s(sNew.studentAlias);
     if (doseChanged || timingChanged || notesChanged) {
       const parts: string[] = [];
-      if (doseChanged) parts.push(`Dose: ${s(sOld.dose) || "—"} → ${s(sNew.dose) || "—"}`);
-      if (timingChanged) parts.push(`Horário: ${s(sOld.timing) || "—"} → ${s(sNew.timing) || "—"}`);
+      const posOrDose = (it: AnyRec) => s(it.posology) || s(it.dose);
+      if (doseChanged) parts.push(`Dose: ${posOrDose(sOld) || "—"} → ${posOrDose(sNew) || "—"}`);
+      if (timingChanged) {
+        const when = (it: AnyRec) => `${s(it.timing)}${s(it.mealRef) ? ` (${s(it.mealRef)})` : ""}` || "—";
+        parts.push(`Horário: ${when(sOld)} → ${when(sNew)}`);
+      }
       if (notesChanged && s(sNew.notes)) parts.push(s(sNew.notes));
       out.push({
         category: "suplemento",
@@ -524,6 +536,20 @@ export function detectProtocolChanges(
         target_tab: "suplementos",
         target_anchor: `supplement-${slug(nm)}`,
         detail: parts.length > 0 ? parts.join(" · ") : null,
+      });
+    } else if (kindChanged || formChanged || quoteChanged || aliasChanged) {
+      const parts: string[] = [];
+      if (formChanged) parts.push(`Forma: ${s(sOld.pharmaceuticalForm) || "—"} → ${s(sNew.pharmaceuticalForm) || "—"}`);
+      if (quoteChanged) parts.push(`Cotação: ${s(sOld.quoteQuantity) || "—"} → ${s(sNew.quoteQuantity) || "—"}`);
+      if (aliasChanged) parts.push(`Apelido: ${s(sOld.studentAlias) || "—"} → ${s(sNew.studentAlias) || "—"}`);
+      if (kindChanged) parts.push(`Tipo: ${SUPPLEMENT_KIND_LABEL[resolveSupplementKind(sOld)]} → ${SUPPLEMENT_KIND_LABEL[resolveSupplementKind(sNew)]}`);
+      out.push({
+        category: "suplemento",
+        importance: "baixa",
+        label: `${nm} teve a prescrição ajustada`,
+        target_tab: "suplementos",
+        target_anchor: `supplement-${slug(nm)}`,
+        detail: parts.join(" · "),
       });
     }
   }
