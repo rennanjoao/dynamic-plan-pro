@@ -563,6 +563,7 @@ export function WorkoutsTab({
                       onQuickPreset={periodOn || !(String(ex.name ?? "").trim()) || ex.sets || ex.reps ? undefined : (preset) => updEx(di, ei, preset)}
                       beforeName={
                         <ExerciseSubstitutesPopover
+                          coachId={coachId}
                           exerciseName={ex.name}
                           gifKey={(ex as any).gifKey}
                           value={subs}

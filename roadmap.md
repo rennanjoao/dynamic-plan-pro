@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Add private confirmed-choice memory, personal alternative ranking, and suggestion replacement without automatic prescription changes.
+- [x] Test confirmation-only learning, persistence, and access denial; verify the real popover with live library and private memory on a temporary professional account (isolated editor, not an existing student's protocol).
+
 - [x] Remove the 5x5 quick preset, move alternatives between photo and name, and verify an automatic suggestion trial with explicit approval (19 tests; isolated desktop/mobile editor with real library, not the account-gated dashboard).
 
 - [x] Isolate unpublished protocol drafts from student-readable data.

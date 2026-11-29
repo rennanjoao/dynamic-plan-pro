@@ -120,6 +120,13 @@
       "when": 1795796512212,
       "tag": "0016_service_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795963764525,
+      "tag": "0017_exercise_substitution_learning",
+      "breakpoints": true
     }
   ]
 }

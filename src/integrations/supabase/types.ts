@@ -731,6 +731,30 @@ export type Database = {
         }
         Relationships: []
       }
+      coach_exercise_substitutions: {
+        Row: {
+          coach_id: string
+          confirmation_count: number
+          last_confirmed_at: string
+          source_exercise_key: string
+          substitute_exercise_key: string
+        }
+        Insert: {
+          coach_id: string
+          confirmation_count?: number
+          last_confirmed_at?: string
+          source_exercise_key: string
+          substitute_exercise_key: string
+        }
+        Update: {
+          coach_id?: string
+          confirmation_count?: number
+          last_confirmed_at?: string
+          source_exercise_key?: string
+          substitute_exercise_key?: string
+        }
+        Relationships: []
+      }
       coach_fatigue_alerts: {
         Row: {
           alert_type: string
@@ -3261,6 +3285,10 @@ export type Database = {
       coach_settle_charge: {
         Args: { p_finance_id: string; p_method: string }
         Returns: Json
+      }
+      confirm_exercise_substitution: {
+        Args: { p_source_key: string; p_substitute_key: string }
+        Returns: undefined
       }
       contract_party_for_student: { Args: never; Returns: Json }
       create_plan_charge: {
