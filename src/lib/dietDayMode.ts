@@ -24,6 +24,12 @@ export interface DayPlanInput {
   plannedCarb: CarbLevel;
   /** Escolha da aluna para hoje (ou null). */
   override: DayOverride | null;
+  /**
+   * O coach ligou o ciclo de carbo. Sem ciclo (dieta linear), "Hoje não vou
+   * treinar" troca só as refeições: o carbo continua igual (antes caía para
+   * o nível off e cortava as porções de carboidrato sem a aluna ver).
+   */
+  hasCarbCycle?: boolean;
 }
 
 export interface DayPlan {
@@ -35,12 +41,12 @@ export interface DayPlan {
   adjusted: boolean;
 }
 
-export function resolveDayPlan({ plannedTraining, plannedCarb, override }: DayPlanInput): DayPlan {
+export function resolveDayPlan({ plannedTraining, plannedCarb, override, hasCarbCycle = true }: DayPlanInput): DayPlan {
   // Override que repete o planejado não é ajuste.
   if (!override || (override === "training") === plannedTraining) {
     return { dayType: plannedTraining ? "training" : "rest", carb: plannedCarb, adjusted: false };
   }
-  if (override === "rest") return { dayType: "rest", carb: "off", adjusted: true };
+  if (override === "rest") return { dayType: "rest", carb: hasCarbCycle ? "off" : plannedCarb, adjusted: true };
   return { dayType: "training", carb: plannedCarb, adjusted: true };
 }
 

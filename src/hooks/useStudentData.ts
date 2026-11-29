@@ -161,7 +161,9 @@ export function useStudentData(explicitStudentId?: string) {
   useEffect(() => {
     if (!studentId) return;
     const ch = sb
-      .channel(`student-data-${studentId}`)
+      // Nome único por instância: vários componentes usam este hook na mesma tela e,
+      // nas versões novas do supabase-js, reusar o canal já inscrito derruba a tela.
+      .channel(`student-data-${studentId}-${Math.random().toString(36).slice(2, 8)}`)
       .on("postgres_changes" as never, { event: "*", schema: "public", table: "anamnesis", filter: `student_id=eq.${studentId}` }, () => {
         qc.invalidateQueries({ queryKey: queryKeys.studentAnamnesis(studentId) });
       })

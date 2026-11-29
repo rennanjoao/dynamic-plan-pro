@@ -1,16 +1,20 @@
 import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MessageCircle, X, Send, Sparkles, Zap } from "lucide-react";
+import { MessageCircle, X, Send, Sparkles, Zap, PlayCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import ReactMarkdown from "react-markdown";
 import { toast } from "sonner";
+import TutorialVideoDialog from "@/components/student/TutorialVideoDialog";
+import { matchTutorialRequest, TUTORIAL_VIDEOS, type TutorialKey } from "@/lib/tutorialVideos";
 
 interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
+  /** Vídeos-tutorial oferecidos nesta resposta (botões abaixo do texto). */
+  videos?: TutorialKey[];
 }
 
 interface AthleteContext {
@@ -36,6 +40,7 @@ const BUBBLE_DURATION = 6000;
 const SESSION_KEY = "fitness-chat-session";
 
 const STUDENT_QUICK_ACTIONS = [
+  { label: "Vídeos do app", prompt: "Quero ver os vídeos de como usar o app." },
   { label: "Check-in pendente?", prompt: "Verifique no meu histórico se tenho check-in pendente ou atrasado e me diga o que está faltando." },
   { label: "Entender meus macros", prompt: "Explique como estão definidos meus macros e calorias no meu plano e como posso bater essas metas no dia a dia. Se eu precisar de algum ajuste, me diga como pedir ao meu coach." },
   { label: "Minha Evolução", prompt: "Gere um resumo da minha evolução com base nas minhas medidas e check-ins." },
@@ -64,6 +69,7 @@ export const FitnessChatBot = ({ athleteContext, onOpen, proactiveMessage, whats
   const [showBubble, setShowBubble] = useState(false);
   const [bubbleText, setBubbleText] = useState(DEFAULT_WELCOME);
   const [minimized, setMinimized] = useState(false);
+  const [video, setVideo] = useState<TutorialKey | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Restaura mensagens da sessão (uma vez)
@@ -186,6 +192,20 @@ export const FitnessChatBot = ({ athleteContext, onOpen, proactiveMessage, whats
     const userMsg: Message = { id: Date.now().toString(), role: "user", content: msg };
     setMessages(prev => [...prev, userMsg]);
     setInput("");
+
+    // Pedido de vídeo do app: responde aqui mesmo com os botões dos vídeos.
+    const videos = athleteContext?.isCoach ? null : matchTutorialRequest(msg);
+    if (videos) {
+      setMessages(prev => [...prev, {
+        id: `${Date.now()}-v`,
+        role: "assistant",
+        content: videos.length === 1
+          ? "Aqui está o vídeo. Toque para assistir:"
+          : "Aqui estão os vídeos do app. Toque para assistir:",
+        videos,
+      }]);
+      return;
+    }
     setIsLoading(true);
 
     const history = [...messages.filter(m => m.id !== "welcome"), userMsg].map(m => ({
@@ -328,6 +348,24 @@ export const FitnessChatBot = ({ athleteContext, onOpen, proactiveMessage, whats
                     {msg.role === "assistant" ? (
                       <div className="prose prose-sm dark:prose-invert prose-p:my-1 prose-ul:my-1 prose-li:my-0 max-w-none">
                         <ReactMarkdown>{msg.content}</ReactMarkdown>
+                        {msg.videos && msg.videos.length > 0 && (
+                          <div className="not-prose mt-2 flex flex-col gap-1.5" data-testid="chat-videos">
+                            {msg.videos.map((k) => (
+                              <button
+                                key={k}
+                                type="button"
+                                onClick={() => setVideo(k)}
+                                className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-left text-xs font-semibold text-primary hover:bg-primary/20 transition-colors"
+                              >
+                                <PlayCircle className="w-4 h-4 shrink-0" />
+                                <span className="min-w-0">
+                                  <span className="block">{TUTORIAL_VIDEOS[k].title}</span>
+                                  <span className="block font-normal text-muted-foreground">{TUTORIAL_VIDEOS[k].subtitle}</span>
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       msg.content
@@ -389,6 +427,7 @@ export const FitnessChatBot = ({ athleteContext, onOpen, proactiveMessage, whats
           </motion.div>
         )}
       </AnimatePresence>
+      <TutorialVideoDialog video={video} onClose={() => setVideo(null)} />
     </>
   );
 };
