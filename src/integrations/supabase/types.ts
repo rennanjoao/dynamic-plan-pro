@@ -777,7 +777,9 @@ export type Database = {
         Row: {
           amount: number
           amount_cents: number | null
+          applied_at: string | null
           card_installments: number | null
+          charge_kind: string | null
           checkout_created_at: string | null
           checkout_slug: string | null
           checkout_url: string | null
@@ -785,14 +787,19 @@ export type Database = {
           created_at: string
           cycle_number: number | null
           description: string
+          discount_cents: number | null
+          discount_note: string | null
           due_date: string | null
           external_id: string | null
           id: string
+          list_price_cents: number | null
           mercado_pago_payment_id: string | null
           mercado_pago_preference_id: string | null
           mercado_pago_status: string | null
           paid_at: string | null
           payment_method: string | null
+          period_end: string | null
+          period_start: string | null
           plan_cycle_months: number | null
           plan_name_snapshot: string | null
           plan_slug: string | null
@@ -807,7 +814,9 @@ export type Database = {
         Insert: {
           amount?: number
           amount_cents?: number | null
+          applied_at?: string | null
           card_installments?: number | null
+          charge_kind?: string | null
           checkout_created_at?: string | null
           checkout_slug?: string | null
           checkout_url?: string | null
@@ -815,14 +824,19 @@ export type Database = {
           created_at?: string
           cycle_number?: number | null
           description: string
+          discount_cents?: number | null
+          discount_note?: string | null
           due_date?: string | null
           external_id?: string | null
           id?: string
+          list_price_cents?: number | null
           mercado_pago_payment_id?: string | null
           mercado_pago_preference_id?: string | null
           mercado_pago_status?: string | null
           paid_at?: string | null
           payment_method?: string | null
+          period_end?: string | null
+          period_start?: string | null
           plan_cycle_months?: number | null
           plan_name_snapshot?: string | null
           plan_slug?: string | null
@@ -837,7 +851,9 @@ export type Database = {
         Update: {
           amount?: number
           amount_cents?: number | null
+          applied_at?: string | null
           card_installments?: number | null
+          charge_kind?: string | null
           checkout_created_at?: string | null
           checkout_slug?: string | null
           checkout_url?: string | null
@@ -845,14 +861,19 @@ export type Database = {
           created_at?: string
           cycle_number?: number | null
           description?: string
+          discount_cents?: number | null
+          discount_note?: string | null
           due_date?: string | null
           external_id?: string | null
           id?: string
+          list_price_cents?: number | null
           mercado_pago_payment_id?: string | null
           mercado_pago_preference_id?: string | null
           mercado_pago_status?: string | null
           paid_at?: string | null
           payment_method?: string | null
+          period_end?: string | null
+          period_start?: string | null
           plan_cycle_months?: number | null
           plan_name_snapshot?: string | null
           plan_slug?: string | null
@@ -915,6 +936,7 @@ export type Database = {
           email: string | null
           expires_at: string
           id: string
+          lifetime: boolean
           note: string | null
           token: string
           used_at: string | null
@@ -926,6 +948,7 @@ export type Database = {
           email?: string | null
           expires_at: string
           id?: string
+          lifetime?: boolean
           note?: string | null
           token: string
           used_at?: string | null
@@ -937,6 +960,7 @@ export type Database = {
           email?: string | null
           expires_at?: string
           id?: string
+          lifetime?: boolean
           note?: string | null
           token?: string
           used_at?: string | null
@@ -1123,12 +1147,14 @@ export type Database = {
       }
       coach_students: {
         Row: {
+          access_granted_until: string | null
           coach_id: string
           created_at: string
           critical_days: number | null
           deactivated_at: string | null
           deactivated_by: string | null
           ended_at: string | null
+          exempt_reason: string | null
           feedback_interval_days: number | null
           id: string
           is_exempt: boolean
@@ -1140,12 +1166,14 @@ export type Database = {
           warning_days: number | null
         }
         Insert: {
+          access_granted_until?: string | null
           coach_id: string
           created_at?: string
           critical_days?: number | null
           deactivated_at?: string | null
           deactivated_by?: string | null
           ended_at?: string | null
+          exempt_reason?: string | null
           feedback_interval_days?: number | null
           id?: string
           is_exempt?: boolean
@@ -1157,12 +1185,14 @@ export type Database = {
           warning_days?: number | null
         }
         Update: {
+          access_granted_until?: string | null
           coach_id?: string
           created_at?: string
           critical_days?: number | null
           deactivated_at?: string | null
           deactivated_by?: string | null
           ended_at?: string | null
+          exempt_reason?: string | null
           feedback_interval_days?: number | null
           id?: string
           is_exempt?: boolean
@@ -2618,6 +2648,7 @@ export type Database = {
           duration_months: number
           id: string
           is_active: boolean
+          kind: string
           name: string
           price_cents: number
           slug: string
@@ -2632,6 +2663,7 @@ export type Database = {
           duration_months: number
           id?: string
           is_active?: boolean
+          kind?: string
           name: string
           price_cents: number
           slug: string
@@ -2646,6 +2678,7 @@ export type Database = {
           duration_months?: number
           id?: string
           is_active?: boolean
+          kind?: string
           name?: string
           price_cents?: number
           slug?: string
@@ -2709,6 +2742,7 @@ export type Database = {
           next_due_date: string | null
           payment_method: string | null
           payment_source: string | null
+          plan_kind: string
           plan_name: string
           plan_slug: string
           price_cents: number
@@ -2730,6 +2764,7 @@ export type Database = {
           next_due_date?: string | null
           payment_method?: string | null
           payment_source?: string | null
+          plan_kind?: string
           plan_name: string
           plan_slug: string
           price_cents: number
@@ -2751,6 +2786,7 @@ export type Database = {
           next_due_date?: string | null
           payment_method?: string | null
           payment_source?: string | null
+          plan_kind?: string
           plan_name?: string
           plan_slug?: string
           price_cents?: number
@@ -3202,6 +3238,7 @@ export type Database = {
       }
     }
     Functions: {
+      apply_paid_charge: { Args: { p_finance_id: string }; Returns: Json }
       classify_exercise_library_entry: {
         Args: {
           p_display_name: string
@@ -3213,8 +3250,29 @@ export type Database = {
         Returns: undefined
       }
       coach_access_expired: { Args: { _student: string }; Returns: boolean }
+      coach_access_overview: {
+        Args: never
+        Returns: {
+          state: Json
+          student_id: string
+        }[]
+      }
       coach_can_see_student: { Args: { _student: string }; Returns: boolean }
+      coach_settle_charge: {
+        Args: { p_finance_id: string; p_method: string }
+        Returns: Json
+      }
       contract_party_for_student: { Args: never; Returns: Json }
+      create_plan_charge: {
+        Args: {
+          p_due_date?: string
+          p_plan_slug: string
+          p_provider?: string
+          p_source?: string
+          p_student: string
+        }
+        Returns: string
+      }
       derive_partner_coach: { Args: { p_partner_id: string }; Returns: string }
       get_checkin_streak: { Args: { p_student_id: string }; Returns: number }
       get_coach_by_invite_code: {
@@ -3294,6 +3352,13 @@ export type Database = {
       mark_protocol_viewed: {
         Args: { p_protocol_id: string }
         Returns: undefined
+      }
+      my_access_blocked: { Args: never; Returns: boolean }
+      my_access_status: { Args: never; Returns: Json }
+      my_plan_quotes: { Args: never; Returns: Json }
+      plan_quote: {
+        Args: { p_plan_slug: string; p_student: string }
+        Returns: Json
       }
       refresh_coach_ai_profile: {
         Args: { p_coach_id?: string }
@@ -3379,6 +3444,12 @@ export type Database = {
       set_partner_commission: {
         Args: { p_partner_id: string; p_rate_bp: number }
         Returns: undefined
+      }
+      sp_today: { Args: never; Returns: string }
+      student_access_state: { Args: { p_student: string }; Returns: Json }
+      student_alerts_muted: {
+        Args: { p_coach: string; p_student: string }
+        Returns: boolean
       }
       unaccent: { Args: { "": string }; Returns: string }
     }
