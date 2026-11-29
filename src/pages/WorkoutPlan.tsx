@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, AlertTriangle, Activity, Info, History, StretchHorizontal, Play, ArrowUpDown, CalendarClock, Loader2 } from "lucide-react";
+import { ArrowLeft, Activity, Info, History, StretchHorizontal, Play, ArrowUpDown, CalendarClock, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -297,9 +297,7 @@ export default function WorkoutPlan() {
         weekDays: {},
         cardio: ((safePayload?.cardio ?? []) as Array<{ workoutKey?: string; associationType?: string }>).filter((c) => !(c.workoutKey && c.associationType === "workout")),
       }
-    : { ...safePayload, workouts, periodization: effectivePeriodization };
-  const trainingGuideline = safePayload?.guidelines?.training;
-  const showGuidelines: boolean = (safePayload as any)?.showGuidelines ?? false;
+      : { ...safePayload, workouts, periodization: effectivePeriodization };
   const periodizationEnabled: boolean = effectivePeriodization?.enabled ?? false;
   const weeks: PlanWeek[] =
     effectivePeriodization?.weeks?.length === 4
@@ -620,20 +618,6 @@ export default function WorkoutPlan() {
           }}
         />
 
-        {showGuidelines && trainingGuideline && (
-          <div
-            id="guideline-training"
-            className="bg-primary/10 border border-primary/30 p-4 rounded-xl shadow-none"
-          >
-            <h3 className="text-primary font-bold flex items-center gap-2 mb-2">
-              <AlertTriangle className="w-5 h-5" /> Atenção — Diretriz do Treinador
-            </h3>
-            <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
-              {trainingGuideline}
-            </p>
-          </div>
-        )}
-
         {workouts.length > 0 && (
           <LoadProgressionDrawer
             userId={userId}
@@ -652,7 +636,6 @@ export default function WorkoutPlan() {
             workouts={workouts as any}
             periodization={effectivePeriodization}
             onStartWorkout={handleStartWorkout}
-            showGuidelines={showGuidelines}
             allowEdit={false}
             initialWeek={currentWeek}
             selectedWeek={viewedWeek}

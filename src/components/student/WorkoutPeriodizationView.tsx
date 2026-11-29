@@ -5,9 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { AlertTriangle, MoreVertical, Pencil, Check, Play, StretchHorizontal } from "lucide-react";
+import { MoreVertical, Pencil, Check, Play, StretchHorizontal } from "lucide-react";
 import { DEFAULT_WEEKS, type WeekMeta } from "@/lib/periodizationDefaults";
 import { isMobilityExercise } from "@/lib/protocolSchema";
 import { MobilityExerciseRow } from "@/components/student/MobilityExerciseRow";
@@ -34,9 +33,6 @@ interface WorkoutDay {
   focus?: string;
   exercises?: Exercise[];
 }
-const BANNER_TEXT =
-  "A falha mecânica total ou o uso de técnicas avançadas é restrito a exatamente 1 exercício por sessão. Os demais exercícios do bloco operar de 1 a 2 repetições na reserva (RIR), priorizando o controle motor e a estabilidade da cadência.";
-
 /* ---------- Props ---------- */
 interface Props {
   workouts: WorkoutDay[];
@@ -44,8 +40,6 @@ interface Props {
   allowEdit?: boolean;
   /** Callback para iniciar o modo treino num dia específico — vem do WorkoutPlan */
   onStartWorkout?: (dayKey: string, week?: number) => void;
-  /** Controla se a Diretriz/Banner é exibida para o aluno */
-  showGuidelines?: boolean;
   initialWeek?: number;
   /** Semana exibida, controlada pelo pai (ex.: para a progressão de carga acompanhar a escolha do aluno). */
   selectedWeek?: number;
@@ -103,7 +97,6 @@ export default function WorkoutPeriodizationView({
   renderLegacy,
   allowEdit = false,
   onStartWorkout,
-  showGuidelines = false,
   initialWeek,
   selectedWeek,
   onActiveWeekChange,
@@ -250,16 +243,6 @@ export default function WorkoutPeriodizationView({
               </div>
             ))}
           </div>
-
-          {/* Banner — exibido apenas quando Coach habilita Diretrizes */}
-          {showGuidelines && (
-            <Alert className="border-primary/40 bg-primary/10">
-              <AlertTriangle className="h-4 w-4 text-primary" />
-              <AlertDescription className="text-xs leading-relaxed text-foreground/90">
-                {BANNER_TEXT}
-              </AlertDescription>
-            </Alert>
-          )}
 
           {/* Cards de treino com botão Iniciar */}
           {workouts.length === 0 ? (

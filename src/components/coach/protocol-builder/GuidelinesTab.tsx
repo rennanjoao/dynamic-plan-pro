@@ -4,7 +4,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import {
   Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -40,8 +39,6 @@ export function GuidelinesTab({ payload, setPayload, coachId = null, onOpenTempl
     { k: "weekOrganization", label: "Organização da semana", emoji: "📅", hint: "Ex.: Seg/Qua/Sex carbo alto · Ter/Qui/Sab/Dom carbo baixo", minH: "min-h-[80px]" },
     { k: "supplementation",  label: "Sono", emoji: "🌙", hint: "Rotina, duração, qualidade e higiene do sono", minH: "min-h-[100px]" },
   ];
-  const showToStudent: boolean = (payload as any).showGuidelines ?? false;
-  const setShowToStudent = (v: boolean) => setPayload({ ...payload, showGuidelines: v } as any);
   return (
     <Card className="bg-card/60 border-border p-4 space-y-4">
       {/* Modelos: mesmo botão e mesmo canto das outras abas (Pacote B da auditoria). */}
@@ -50,15 +47,6 @@ export function GuidelinesTab({ payload, setPayload, coachId = null, onOpenTempl
           sections={[{ title: "Diretrizes", content: <GuidelinesTemplateQuickPicker payload={payload} setPayload={setPayload} coachId={coachId} /> }]}
           onOpenLibrary={onOpenTemplateLibrary}
         />
-      </div>
-
-      {/* Controle de visibilidade para o aluno */}
-      <div className="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 px-3 py-2.5">
-        <div>
-          <p className="text-xs font-semibold">Mostrar a Diretriz de treino (Regra de Ouro) no Plano de Treino</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Só controla a Diretriz de treino (e o destaque verde do card "Diretrizes"). Dieta, Organização da semana, Sono e Suplementos aparecem SEMPRE para o aluno na tela "Diretrizes & Suplementação".</p>
-        </div>
-        <Switch checked={showToStudent} onCheckedChange={setShowToStudent} />
       </div>
 
       {blocks.map((b) => {

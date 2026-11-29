@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Pill, Info, UtensilsCrossed, Calendar, Copy, ChevronDown, Sun } from "lucide-react";
+import { ArrowLeft, Pill, Info, UtensilsCrossed, Calendar, Copy, ChevronDown, Sun, Dumbbell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -138,6 +138,7 @@ export default function Supplements() {
   const safePayload: any = parsed.success ? parsed.data : rawPayload;
 
   const g = safePayload?.guidelines ?? {};
+  const trainingGuideline: string     = g.training         ?? "";
   const dietGuideline: string         = g.diet             ?? "";
   const weekOrganization: string      = g.weekOrganization ?? "";
   const supplementationGuideline: string = g.supplementation ?? "";
@@ -145,6 +146,7 @@ export default function Supplements() {
   const supplementCombos: any[]       = Array.isArray(safePayload?.supplementCombos) ? safePayload.supplementCombos : [];
 
   const hasAnything =
+    trainingGuideline.trim() ||
     dietGuideline.trim() ||
     weekOrganization.trim() ||
     supplementationGuideline.trim() ||
@@ -198,6 +200,18 @@ export default function Supplements() {
             </section>
           );
         })()}
+
+        {/* 0. Diretrizes de Treino */}
+        {trainingGuideline.trim() && (
+          <GuidelineAccordionItem
+            isOpen={!!openSections.treino}
+            onToggle={() => toggleSection("treino")}
+            icon={<Dumbbell className="w-4 h-4 text-primary" />}
+            title="Diretrizes de Treino"
+          >
+            <p className="text-sm whitespace-pre-wrap text-foreground/85 leading-relaxed">{trainingGuideline}</p>
+          </GuidelineAccordionItem>
+        )}
 
         {/* 1. Sono */}
         {supplementationGuideline.trim() && (

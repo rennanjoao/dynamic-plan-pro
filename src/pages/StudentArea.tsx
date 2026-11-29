@@ -331,7 +331,12 @@ export default function StudentArea() {
     queryFn: async () => {
       const { data } = await supabase.from("protocols").select("payload").eq("student_id", userId).eq("is_template", false).eq("active", true).limit(1).maybeSingle();
       const payload = (data?.payload as Record<string, unknown>) || null;
-      return !!payload?.showGuidelines;
+      const g = (payload?.guidelines ?? {}) as Record<string, unknown>;
+      const hasGuidelineText = ["training", "diet", "weekOrganization", "supplementation"].some(
+        (k) => typeof g[k] === "string" && (g[k] as string).trim().length > 0,
+      );
+      const hasSupplements = Array.isArray(payload?.supplements) && (payload.supplements as unknown[]).length > 0;
+      return hasGuidelineText || hasSupplements;
     },
   });
 
@@ -740,6 +745,21 @@ export default function StudentArea() {
         })()}
 
         <StudentPlanCard userId={userId} />
+
+        {/* Aviso fixo: as diretrizes ficam na tela "Diretrizes & Suplementação". */}
+        <button
+          type="button"
+          onClick={() => navigate(`/supplements${previewAs ? `?${previewQS}` : ''}`)}
+          className="w-full text-left rounded-xl border border-primary/30 bg-primary/5 p-3.5 flex items-start gap-3 hover:border-primary/50 transition-colors"
+        >
+          <AlertCircle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-primary">Atenção: leia as diretrizes</span>
+            <span className="block text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Lá você encontra informações cruciais para todo o seu protocolo.
+            </span>
+          </span>
+        </button>
 
         <div className="space-y-3">
           <Card className="transition-colors hover:border-primary/30 bg-card/60 border border-primary/20 cursor-pointer" onClick={() => navigate(`/routine${previewAs ? `?${previewQS}` : ''}`)}>
