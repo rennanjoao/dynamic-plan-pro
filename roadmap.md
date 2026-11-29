@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Remove the 5x5 quick preset, move alternatives between photo and name, and verify an automatic suggestion trial with explicit approval.
+- [x] Remove the 5x5 quick preset, move alternatives between photo and name, and verify an automatic suggestion trial with explicit approval (19 tests; isolated desktop/mobile editor with real library, not the account-gated dashboard).
 
 - [x] Isolate unpublished protocol drafts from student-readable data.
 - [x] Add atomic publishing, revision conflicts, and version metadata.
