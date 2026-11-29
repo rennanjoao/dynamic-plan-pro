@@ -90,7 +90,6 @@ export function getLastPrescription(
 export const QUICK_SET_PRESETS: Array<{ label: string; sets: string; reps: string }> = [
   { label: "4x8-12", sets: "4", reps: "8-12" },
   { label: "3x10-15", sets: "3", reps: "10-15" },
-  { label: "5x5", sets: "5", reps: "5" },
   { label: "3x12", sets: "3", reps: "12" },
   { label: "4x15-20", sets: "4", reps: "15-20" },
 ];

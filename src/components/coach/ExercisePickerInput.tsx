@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { searchExerciseLibrary, upsertExerciseClassification } from "@/lib/exerciseLibrary";
@@ -37,6 +37,8 @@ interface Props {
   onPrescriptionRestore?: (rx: RememberedPrescription) => void;
   /** Habilita chips de preset (4x8-12 etc). O callback recebe {sets, reps}. */
   onQuickPreset?: (preset: { sets: string; reps: string }) => void;
+  /** Control placed between the thumbnail and exercise name. */
+  beforeName?: ReactNode;
 }
 
 /**
@@ -48,7 +50,7 @@ interface Props {
  */
 export function ExercisePickerInput({
   value, gifKey, onChange, placeholder, className,
-  coachId, onPrescriptionRestore, onQuickPreset,
+  coachId, onPrescriptionRestore, onQuickPreset, beforeName,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -180,6 +182,7 @@ export function ExercisePickerInput({
           </span>
         </button>
       )}
+      {beforeName}
       <div className="flex-1 min-w-0">
     <Popover open={showList} onOpenChange={setOpen}>
       <PopoverTrigger asChild>

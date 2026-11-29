@@ -10,7 +10,7 @@
  *    dia da semana (inclusive descanso) ou sem vínculo.
  *  - O botão "Modelos" agora é o ModelsMenu (mesmo botão em todas as abas).
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Activity, ArrowDown, ArrowUp, ArrowUpDown, Copy, MoreHorizontal, Plus,
   Repeat2, StretchHorizontal, Trash2,
@@ -263,6 +263,7 @@ export function ExerciseMenu({
   onMove: (dir: "up" | "down") => void;
   onDelete: () => void;
 }) {
+  const openingAlternatives = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -270,8 +271,10 @@ export function ExerciseMenu({
           <MoreHorizontal className="w-4 h-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuItem onClick={onAlternatives}>
+      <DropdownMenuContent align="end" className="w-60" onCloseAutoFocus={(event) => {
+        if (openingAlternatives.current) { event.preventDefault(); openingAlternatives.current = false; }
+      }}>
+        <DropdownMenuItem onClick={() => { openingAlternatives.current = true; onAlternatives(); }}>
           <Repeat2 className="w-4 h-4 mr-2" /> Alternativas para a aluna
           {substitutesCount > 0 && <span className="ml-auto text-[11px] text-primary">{substitutesCount}</span>}
         </DropdownMenuItem>

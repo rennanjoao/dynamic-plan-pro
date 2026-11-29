@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Remove the 5x5 quick preset, move alternatives between photo and name, and verify an automatic suggestion trial with explicit approval.
+
 - [x] Isolate unpublished protocol drafts from student-readable data.
 - [x] Add atomic publishing, revision conflicts, and version metadata.
 - [x] Serialize autosave and expose clear save/conflict states.

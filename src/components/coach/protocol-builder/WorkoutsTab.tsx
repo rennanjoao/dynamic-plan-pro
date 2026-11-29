@@ -561,17 +561,18 @@ export function WorkoutsTab({
                         if (Object.keys(patch).length) updEx(di, ei, patch);
                       }}
                       onQuickPreset={periodOn || !(String(ex.name ?? "").trim()) || ex.sets || ex.reps ? undefined : (preset) => updEx(di, ei, preset)}
+                      beforeName={
+                        <ExerciseSubstitutesPopover
+                          exerciseName={ex.name}
+                          gifKey={(ex as any).gifKey}
+                          value={subs}
+                          onChange={(next) => updEx(di, ei, { allowed_substitutes: next } as any)}
+                          open={altOpen === rowId}
+                          onOpenChange={(v) => setAltOpen(v ? rowId : null)}
+                        />
+                      }
                     />
                   </div>
-                  <ExerciseSubstitutesPopover
-                    exerciseName={ex.name}
-                    gifKey={(ex as any).gifKey}
-                    value={subs}
-                    onChange={(next) => updEx(di, ei, { allowed_substitutes: next } as any)}
-                    open={altOpen === rowId}
-                    onOpenChange={(v) => setAltOpen(v ? rowId : null)}
-                    hideWhenEmpty
-                  />
                 </div>
                 <div className="md:hidden justify-self-end">
                   <ExerciseMenu
