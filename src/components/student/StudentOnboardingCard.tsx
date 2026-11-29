@@ -12,7 +12,14 @@ import { CalendarClock, MessageCircle, HelpCircle } from "lucide-react";
 import { useStudentViewCoachIdentity } from "@/hooks/useCoachIdentity";
 import { coachWith } from "@/lib/coachWords";
 
-export function StudentOnboardingCard({ userId }: { userId: string | null }) {
+export function StudentOnboardingCard({
+  userId,
+  onBusyChange,
+}: {
+  userId: string | null;
+  /** true enquanto confere/mostra o passo a passo (o vídeo de boas-vindas espera ele fechar). */
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const coach = useStudentViewCoachIdentity();
   const [open, setOpen] = useState(false);
   const checked = useRef(false);
@@ -21,12 +28,12 @@ export function StudentOnboardingCard({ userId }: { userId: string | null }) {
     if (!userId || checked.current) return;
     checked.current = true;
     (async () => {
-      const { data } = await sb
+      const { data, error } = await sb
         .from("profiles")
         .select("onboarding_seen_at")
         .eq("user_id", userId)
         .maybeSingle();
-      if (!data || data.onboarding_seen_at) return;
+      if (error || !data || data.onboarding_seen_at) { onBusyChange?.(false); return; }
       setOpen(true);
       // Grava já no mount do card — evita reaparecer em outro aparelho.
       await sb.from("profiles").update({ onboarding_seen_at: new Date().toISOString() }).eq("user_id", userId);
@@ -34,7 +41,7 @@ export function StudentOnboardingCard({ userId }: { userId: string | null }) {
   }, [userId]);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onBusyChange?.(false); }}>
       <DialogContent className="sm:max-w-[420px]">
         <DialogHeader>
           <DialogTitle>Bem-vindo à sua Área do Aluno</DialogTitle>
@@ -59,7 +66,7 @@ export function StudentOnboardingCard({ userId }: { userId: string | null }) {
               Treino, Dieta e Suplementos.
             </p>
           </div>
-          <Button className="w-full" onClick={() => setOpen(false)}>Entendi</Button>
+          <Button className="w-full" onClick={() => { setOpen(false); onBusyChange?.(false); }}>Entendi</Button>
         </div>
       </DialogContent>
     </Dialog>

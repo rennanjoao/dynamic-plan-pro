@@ -5,7 +5,7 @@
  * StructuredMealsViewer.tsx que replica a inteligência do protocolo HTML original.
  */
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -33,6 +33,7 @@ export default function DynamicRoutine() {
   const queryClient = useQueryClient();
   useWakeLock();
   useHighlightTarget();
+
 
   const { data: planData, isLoading } = useQuery({
     queryKey: ["student-routine-json", userId, draftPreview],
@@ -121,6 +122,19 @@ export default function DynamicRoutine() {
     staleTime: 300_000,
   });
 
+  // Altura do cabeçalho fixo: a barra de carbo/cru-cozido gruda logo abaixo dele.
+  const headerRef = useRef<HTMLElement>(null);
+  const [headerH, setHeaderH] = useState(0);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || previewAs) return;
+    const update = () => setHeaderH(Math.round(el.getBoundingClientRect().height));
+    update();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [previewAs, isLoading, planData]);
+
   if (isLoading) return <PageLoader />;
 
   // Se o coach não publicou nenhum plano
@@ -163,10 +177,10 @@ export default function DynamicRoutine() {
   const safePayload = parsed.success ? parsed.data : rawPayload;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background" style={{ ["--diet-sticky-top" as string]: `${headerH}px` }}>
       {/* Header Fixo */}
       <PreviewModeBar />
-      <header className={`bg-background/80 backdrop-blur border-b px-4 py-3 flex items-center gap-3 ${!previewAs ? "sticky top-0 z-10" : ""}`}>
+      <header ref={headerRef} className={`bg-background/80 backdrop-blur border-b px-4 py-3 flex items-center gap-3 ${!previewAs ? "sticky top-0 z-10" : ""}`}>
         <Button aria-label="Voltar" variant="ghost" size="icon" onClick={() => navigate(-1)}>
           <ArrowLeft className="w-5 h-5" />
         </Button>

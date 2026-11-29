@@ -16,6 +16,10 @@ describe("resolveDayPlan", () => {
     expect(resolveDayPlan({ plannedTraining: true, plannedCarb: "high", override: "rest" }))
       .toEqual({ dayType: "rest", carb: "off", adjusted: true });
   });
+  it("dieta linear (sem ciclo): 'Hoje não vou treinar' troca só as refeições, o carbo não muda", () => {
+    expect(resolveDayPlan({ plannedTraining: true, plannedCarb: "base", override: "rest", hasCarbCycle: false }))
+      .toEqual({ dayType: "rest", carb: "base", adjusted: true });
+  });
   it("'Hoje vou treinar' → só as refeições; carbo segue o planejado", () => {
     expect(resolveDayPlan({ plannedTraining: false, plannedCarb: "base", override: "training" }))
       .toEqual({ dayType: "training", carb: "base", adjusted: true });

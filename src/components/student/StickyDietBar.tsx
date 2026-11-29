@@ -166,7 +166,7 @@ export default function StickyDietBar({
 
   return (
     <div
-      className="sticky top-0 z-20 w-full backdrop-blur-md"
+      className="sticky top-[var(--diet-sticky-top,0px)] z-20 w-full backdrop-blur-md"
     >
       <div
         className={cn(

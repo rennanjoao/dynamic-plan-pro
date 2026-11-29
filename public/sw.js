@@ -38,6 +38,8 @@ self.addEventListener("fetch", (event) => {
 
   // Ignora requisições não-GET e chamadas Supabase/Cloudinary (sempre online)
   if (request.method !== "GET") return;
+  // Vídeos-tutorial: direto da rede (pedidos parciais/Range e arquivos grandes não vão para o cache).
+  if (url.pathname.startsWith("/tutorial/") || request.headers.has("range")) return;
   if (
     url.hostname.includes("supabase.co") ||
     url.hostname.includes("cloudinary.com")

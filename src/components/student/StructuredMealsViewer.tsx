@@ -695,8 +695,10 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
   const [dayOverride, setDayOverride] = useState<DayOverride | null>(null);
 
   const plannedTraining = !!todayWorkout;
+  const hasCarbCycle =
+    safeData?.setup?.carbCycle === true || safeData?.carbCycle === true;
   const computeDayPlan = (override: DayOverride | null) =>
-    resolveDayPlan({ plannedTraining, plannedCarb: todayInfo.carb, override });
+    resolveDayPlan({ plannedTraining, plannedCarb: todayInfo.carb, override, hasCarbCycle });
   const dayPlan = computeDayPlan(dayOverride);
   // Ligou/desligou a Semana Corrida (ou o plano chegou depois): o carbo de hoje
   // acompanha a semana em uso, respeitando a escolha de hoje da aluna.
@@ -773,8 +775,6 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
   const highPct: number = safeData.carbCycleHighPct ?? 15;
   const lowPct: number  = safeData.carbCycleLowPct  ?? 15;
 
-  const hasCarbCycle =
-    safeData?.setup?.carbCycle === true || safeData?.carbCycle === true;
 
   // Verifica se ALGUMA refeição tem alimento cozinhável (calcula uma vez)
   const hasCookable = useMemo(
@@ -831,7 +831,7 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
 
   return (
     <HouseholdCtx.Provider value={!!safeData?.setup?.showHouseholdMeasures}>
-    <div className="w-full max-w-full overflow-x-hidden">
+    <div className="w-full max-w-full overflow-x-clip">
       {/* ── Card de contexto do dia — saudação + carbo + treino ── */}
       <div className={cn(
         "rounded-2xl border p-4 mb-3 flex flex-col gap-2",
@@ -870,7 +870,7 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
           <div className="rounded-xl bg-background/70 border border-border/60 px-3 py-2 flex items-center justify-between gap-2">
             <p className="text-[13px] text-foreground leading-snug">
               {dayOverride === "rest"
-                ? <>Você marcou: <strong>hoje sem treino</strong>. Refeições na versão descanso e carbo Baixo.</>
+                ? <>Você marcou: <strong>hoje sem treino</strong>. Refeições na versão descanso{hasCarbCycle ? " e carbo Baixo" : ""}.</>
                 : <>Você marcou: <strong>treino hoje</strong>. Refeições na versão treino.</>}
             </p>
             <button
