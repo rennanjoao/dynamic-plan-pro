@@ -1,5 +1,7 @@
 # Architecture Rules
 
+- Centralize student guideline text in the supplementation screen and keep the reading notice on the student hub; retain the legacy visibility field for payload compatibility without gating student reads.
+
 - Store unpublished protocol edits only in the coach-private `protocol_drafts` table; published student reads use `protocols.payload`.
 - Save and publish protocols through `save_protocol_with_plan` with the current revision; this keeps snapshots, plans, and conflict detection atomic.
 - Identify workout exercises by persisted `__id` and periodization overrides by `exerciseId`, retaining positional lookup only for legacy payloads.

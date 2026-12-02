@@ -32,7 +32,7 @@ describe("Chave de visibilidade da Diretriz de treino removida", () => {
     fireEvent.click(screen.getByText("Diretrizes de treino"));
     const area = document.querySelector("textarea") as HTMLTextAreaElement;
     fireEvent.change(area, { target: { value: "Falha técnica só na última série." } });
-    const last = setPayload.mock.calls.at(-1)![0] as { guidelines: Record<string, string> };
-    expect(last.guidelines.training).toBe("Falha técnica só na última série.");
+    const last = setPayload.mock.calls.at(-1)?.[0] as { guidelines: Record<string, string> } | undefined;
+    expect(last?.guidelines.training).toBe("Falha técnica só na última série.");
   });
 });

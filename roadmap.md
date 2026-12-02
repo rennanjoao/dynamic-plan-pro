@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Remove the guideline visibility switch; place the reading alert only on the student's home cards and centralize training guidelines in Diretrizes & Suplementação.
+
 - [x] Add private confirmed-choice memory, personal alternative ranking, and suggestion replacement without automatic prescription changes.
 - [x] Test confirmation-only learning, persistence, and access denial; verify the real popover with live library and private memory on a temporary professional account (isolated editor, not an existing student's protocol).
 
