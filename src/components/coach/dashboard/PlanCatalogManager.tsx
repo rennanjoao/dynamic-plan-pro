@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Pencil, Plus, ShieldOff, Wallet } from "lucide-react";
+import { Heart, Pencil, Plus, ShieldOff, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,13 +8,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/ConfirmProvider";
-import { useStudentPlanCatalog, useSavePlan, useDeactivatePlan } from "@/hooks/useStudentPlans";
+import { useStudentPlanCatalog, useSavePlan, useDeactivatePlan, useReorderPlans } from "@/hooks/useStudentPlans";
+import { SortableList } from "./SortableList";
 import { formatCents, toCents, type StudentPlan } from "@/lib/studentPlans";
 
 type Kind = "coaching" | "access" | "one_off";
 
 const KIND_OPTIONS: { value: Kind; label: string; hint: string }[] = [
-  { value: "coaching", label: "Consultoria", hint: "Acompanhamento completo. Desconto de parceria vale no trimestral/semestral." },
+  { value: "coaching", label: "Consultoria", hint: "Acompanhamento completo. O desconto do aluno indicado e a comissão da parceira você define abaixo." },
   { value: "access", label: "Só acesso", hint: "Mantém o app e os check-ins, sem alertas de acompanhamento para você." },
   { value: "one_off", label: "Avulso", hint: "Cobrança única (ex.: ajuste pontual). Não muda o período do plano." },
 ];
@@ -40,6 +41,17 @@ interface PlanForm {
   description: string;
   benefits: string;
   is_active: boolean;
+  /** % de desconto para aluno indicado por parceira (1º pagamento). */
+  discount: string;
+  /** Este plano gera comissão para a parceira. */
+  commission: boolean;
+  /** O coach mexeu no desconto/comissão (não sobrescrever com o padrão). */
+  partnerTouched: boolean;
+}
+
+/** Padrão da parceria por duração: 10% para 3+ meses; comissão só no trimestral e no semestral. */
+function partnerDefaults(months: number) {
+  return { discount: months >= 3 ? "10" : "0", commission: months === 3 || months === 6 };
 }
 
 const emptyForm: PlanForm = {
@@ -52,6 +64,9 @@ const emptyForm: PlanForm = {
   description: "",
   benefits: "",
   is_active: true,
+  discount: "0",
+  commission: false,
+  partnerTouched: false,
 };
 
 function slugify(name: string) {
@@ -68,6 +83,21 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
   const savePlan = useSavePlan(coachId);
   const deactivatePlan = useDeactivatePlan(coachId);
   const confirm = useConfirm();
+
+  const reorderPlans = useReorderPlans();
+  const [localOrder, setLocalOrder] = useState<string[] | null>(null);
+  const orderedPlans = useMemo(() => {
+    if (!localOrder) return myPlans;
+    const pos = new Map(localOrder.map((id, i) => [id, i]));
+    return [...myPlans].sort((a, b) => (pos.get(a.id) ?? 999) - (pos.get(b.id) ?? 999));
+  }, [myPlans, localOrder]);
+  const reorder = (next: StudentPlan[]) => {
+    const ids = next.map((p) => p.id);
+    setLocalOrder(ids);
+    reorderPlans.mutate(ids, {
+      onError: () => { setLocalOrder(null); toast.error("Não foi possível salvar a ordem."); },
+    });
+  };
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<PlanForm | null>(null);
@@ -87,6 +117,9 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
       description: p.description || "",
       benefits: p.benefits.join("\n"),
       is_active: p.is_active,
+      discount: String((p.partner_discount_bp ?? 0) / 100).replace(".", ","),
+      commission: !!p.partner_commission,
+      partnerTouched: true,
     });
 
   const save = async () => {
@@ -95,6 +128,11 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
     const price_cents = toCents(editing.amount);
     if (!price_cents) return toast.error("Informe um valor válido");
     const duration_months = editing.kind === "one_off" ? 1 : Number(editing.duration_months) || 1;
+    const discountPct = Number(editing.discount.replace(",", ".") || "0");
+    if (editing.kind === "coaching" && (!Number.isFinite(discountPct) || discountPct < 0 || discountPct > 100)) {
+      return toast.error("Desconto de parceria entre 0 e 100%");
+    }
+    const coaching = editing.kind === "coaching";
     try {
       await savePlan.mutateAsync({
         id: editing.id,
@@ -106,6 +144,9 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
         benefits: editing.benefits.split("\n").map((b) => b.trim()).filter(Boolean),
         is_active: editing.is_active,
         kind: editing.kind,
+        partner_discount_bp: coaching ? Math.round(discountPct * 100) : 0,
+        partner_commission: coaching ? editing.commission : false,
+        ...(editing.id ? {} : { sort_order: myPlans.reduce((m, p) => Math.max(m, p.sort_order ?? 0), 0) + 1 }),
       });
       toast.success("Plano salvo!");
       setEditing(null);
@@ -146,8 +187,16 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
                 aparecem como opção nas cobranças.
               </p>
             )}
-            {myPlans.map((p) => (
-              <div key={p.id} className="flex items-center justify-between rounded-lg border border-border p-2.5">
+            {myPlans.length > 1 && (
+              <p className="text-[11px] text-muted-foreground">Arraste pela alça para mudar a ordem em que o aluno vê os planos.</p>
+            )}
+            <SortableList
+              items={orderedPlans}
+              getId={(p) => p.id}
+              getLabel={(p) => p.name}
+              onReorder={reorder}
+              renderItem={(p) => (
+              <div className="flex items-center justify-between rounded-lg border border-border p-2.5">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{p.name}</p>
                   <p className="text-xs text-muted-foreground">
@@ -155,6 +204,13 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
                     {kindOf(p) === "one_off" ? "" : ` / ${p.duration_months} ${p.duration_months === 1 ? "mês" : "meses"}`}
                     {!p.is_active && " · inativo"}
                   </p>
+                  {kindOf(p) === "coaching" && (
+                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                      <Heart className="w-3 h-3 text-primary" aria-hidden="true" />
+                      Indicado: {(p.partner_discount_bp ?? 0) > 0 ? `-${(p.partner_discount_bp ?? 0) / 100}% no 1º pagamento` : "sem desconto"}
+                      {" · "}{p.partner_commission ? "gera comissão" : "sem comissão"}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <Button aria-label="Editar plano" size="icon" variant="ghost" onClick={() => startEdit(p)}>
@@ -167,7 +223,8 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
                   )}
                 </div>
               </div>
-            ))}
+              )}
+            />
           </div>
           {missingPresets.length > 0 && (
             <div className="space-y-1.5">
@@ -240,12 +297,50 @@ export function PlanCatalogManager({ coachId }: { coachId: string }) {
                       type="number"
                       min={1}
                       value={editing.duration_months}
-                      onChange={(e) => setEditing({ ...editing, duration_months: e.target.value })}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setEditing({
+                          ...editing,
+                          duration_months: v,
+                          ...(editing.partnerTouched ? {} : partnerDefaults(Number(v) || 1)),
+                        });
+                      }}
                       className="mt-1 h-9 text-sm"
                     />
                   </div>
                 )}
               </div>
+              {editing.kind === "coaching" && (
+                <div className="rounded-lg border border-border p-3 space-y-2.5">
+                  <p className="text-xs font-semibold flex items-center gap-1.5">
+                    <Heart className="w-3.5 h-3.5 text-primary" aria-hidden="true" /> Aluno indicado por parceira
+                  </p>
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="plan-partner-discount" className="text-xs font-normal">Desconto no 1º pagamento</Label>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        id="plan-partner-discount"
+                        inputMode="decimal"
+                        value={editing.discount}
+                        onChange={(e) => setEditing({ ...editing, discount: e.target.value, partnerTouched: true })}
+                        className="h-8 w-16 text-sm text-right"
+                      />
+                      <span className="text-xs text-muted-foreground">%</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <Label htmlFor="plan-partner-commission" className="text-xs font-normal">Gera comissão para a parceira</Label>
+                      <p className="text-[11px] text-muted-foreground">O % de cada parceira fica na aba Parcerias.</p>
+                    </div>
+                    <Switch
+                      id="plan-partner-commission"
+                      checked={editing.commission}
+                      onCheckedChange={(v) => setEditing({ ...editing, commission: v, partnerTouched: true })}
+                    />
+                  </div>
+                </div>
+              )}
               <div>
                 <Label className="text-xs">Descrição</Label>
                 <Input

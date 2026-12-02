@@ -65,6 +65,18 @@ export interface StudentStatus {
    * mas não gera alertas de acompanhamento (atraso, resposta, sinal clínico).
    */
   accessOnly?: boolean;
+  /** Posição na "Minha ordem" do coach (arrastar em Organizar); null = sem posição. */
+  manualOrder?: number | null;
+}
+
+export type StudentListSort = "priority" | "manual";
+
+/** Ordem manual do coach: quem tem posição vem primeiro, na posição; o resto por nome. */
+export function compareManualOrder(a: Pick<StudentStatus, "manualOrder" | "name">, b: Pick<StudentStatus, "manualOrder" | "name">): number {
+  const ax = a.manualOrder ?? Number.POSITIVE_INFINITY;
+  const bx = b.manualOrder ?? Number.POSITIVE_INFINITY;
+  if (ax !== bx) return ax < bx ? -1 : 1;
+  return (a.name || "").localeCompare(b.name || "", "pt-BR");
 }
 
 export interface PagedStudentsResult {
@@ -174,14 +186,14 @@ export function useCoachStudentsLite(coachId: string | null) {
 export function useCoachStudentsPaged(
   coachId: string | null,
   feedbackIntervalDays: number,
-  opts: { page: number; pageSize: number; search?: string; filter?: StudentListFilter } = {
+  opts: { page: number; pageSize: number; search?: string; filter?: StudentListFilter; sort?: StudentListSort } = {
     page: 0,
     pageSize: 60, // cobre o teto projetado de 50 alunos/coach em 1 página só
     search: "",
     filter: "all",
   }
 ) {
-  const { page, pageSize, search = "", filter = "all" } = opts;
+  const { page, pageSize, search = "", filter = "all", sort = "priority" } = opts;
 
   // PHASE A — traz TODOS os alunos ativos do coach (teto ~50-60, então é
   // barato), calcula alertLevel para cada um, aplica search + filter sobre
@@ -201,6 +213,17 @@ export function useCoachStudentsPaged(
       if (linksErr) throw linksErr;
       if (!links || links.length === 0) return { rows: [] as StudentStatus[] };
       const ids = links.map((l) => l.student_id);
+
+      // Ordem manual (coluna nova): se ainda não existir no banco, a lista segue sem ela.
+      const manualOrderBy = new Map<string, number | null>();
+      try {
+        const { data: orderRows } = await sb
+          .from("coach_students")
+          .select("student_id, sort_order")
+          .eq("coach_id", coachId)
+          .eq("status", "active");
+        (orderRows ?? []).forEach((r: { student_id: string; sort_order: number | null }) => manualOrderBy.set(r.student_id, r.sort_order));
+      } catch { /* sem ordem manual */ }
 
       const [{ data: sProfiles }, { data: profiles }, { data: lastCi }, { data: protoRows }, { data: accessSubs }] = await Promise.all([
         supabase.from("student_profiles").select("user_id, full_name").in("user_id", ids),
@@ -322,6 +345,7 @@ export function useCoachStudentsPaged(
           insightSituacao: null,
           awaitingReply: accessOnly ? null : awaitingByStudent.get(sid) ?? null,
           accessOnly,
+          manualOrder: manualOrderBy.get(sid) ?? null,
         };
       });
 
@@ -364,6 +388,8 @@ export function useCoachStudentsPaged(
     filtered.sort(
       (a, b) => new Date(a.awaitingReply!.since).getTime() - new Date(b.awaitingReply!.since).getTime(),
     );
+  } else if (sort === "manual") {
+    filtered.sort(compareManualOrder);
   }
 
   const filteredCount = filtered.length;
@@ -522,6 +548,8 @@ export function useCoachStudentsPaged(
     // Lista inteira já buscada/filtrada, na ordem da tela (todas as páginas).
     // Vira a fila do "Próximo aluno" na edição de protocolo.
     filteredAll: filtered,
+    // Todos os alunos ativos na "Minha ordem" (para o Organizar).
+    manualOrderedAll: [...allRows].sort(compareManualOrder),
     totalCount,
     filteredCount,
     stats,

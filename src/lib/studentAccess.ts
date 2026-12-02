@@ -4,8 +4,8 @@
  * As regras ficam no banco (migração 20261128090000_billing_access_rules):
  *  - 7 dias de tolerância depois do vencimento; no 8º dia o acesso é pausado;
  *  - o coach pode liberar até uma data; isentos e parceiras nunca são pausados;
- *  - preço sempre do "Meus Planos", com 10% de parceria só no 1º pagamento de
- *    plano trimestral/semestral;
+ *  - preço sempre do "Meus Planos"; o % de desconto do aluno indicado por
+ *    parceira (1º pagamento) é definido em cada plano (migração 20261202120000);
  *  - pagamento manual e online seguem o mesmo caminho (`apply_paid_charge`).
  *
  * Aqui só chamamos essas funções e traduzimos o resultado para a tela.
@@ -205,4 +205,9 @@ export function fallbackAccessState(args: {
 export function addDaysKey(days: number, from: Date = new Date()): string {
   const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
   return localDateKey(d);
+}
+
+/** "10%" a partir de basis points (1000 = 10%). */
+export function formatDiscountBp(bp: number | null | undefined): string {
+  return `${((bp ?? 0) / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
 }

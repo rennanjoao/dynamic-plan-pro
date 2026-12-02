@@ -59,6 +59,8 @@ export interface PlanFormInput {
   is_active: boolean;
   sort_order?: number;
   kind?: "coaching" | "access" | "one_off";
+  partner_discount_bp?: number;
+  partner_commission?: boolean;
 }
 
 /** Cria ou atualiza um plano próprio do coach. */
@@ -75,8 +77,11 @@ export function useSavePlan(coachId: string) {
         description: plan.description ?? null,
         benefits: plan.benefits,
         is_active: plan.is_active,
-        sort_order: plan.sort_order ?? 0,
+        // Sem sort_order explícito, editar não mexe na ordem que o coach arrastou.
+        ...(plan.sort_order !== undefined ? { sort_order: plan.sort_order } : {}),
         ...(plan.kind ? { kind: plan.kind } : {}),
+        ...(plan.partner_discount_bp !== undefined ? { partner_discount_bp: plan.partner_discount_bp } : {}),
+        ...(plan.partner_commission !== undefined ? { partner_commission: plan.partner_commission } : {}),
       };
       if (plan.id) {
         const { error } = await sb.from("student_plan_catalog").update(row).eq("id", plan.id).eq("coach_id", coachId);
@@ -87,6 +92,20 @@ export function useSavePlan(coachId: string) {
       }
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.studentPlanCatalog() });
+    },
+  });
+}
+
+/** Salva a ordem dos planos do coach (arrastar em "Meus Planos"). */
+export function useReorderPlans() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (planIds: string[]) => {
+      const { error } = await sb.rpc("set_plan_order", { p_plan_ids: planIds });
+      if (error) throw error;
+    },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: queryKeys.studentPlanCatalog() });
     },
   });
