@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { usePlanCheckout } from "@/hooks/usePlanCheckout";
 import { fetchContractParty, type CatalogPlanLike } from "@/lib/serviceContract";
 import {
-  fetchMyAccessStatus, fetchMyPlanQuotes, formatBRL, formatDay,
+  fetchMyAccessStatus, fetchMyPlanQuotes, formatBRL, formatDay, formatDiscountBp,
   type AccessState, type PlanQuote,
 } from "@/lib/studentAccess";
 
@@ -177,7 +177,7 @@ export function StudentAccessBlockedScreen({ userId, state, onUnblocked }: {
                   </p>
                   {q.partner_applied && (
                     <p className="text-[11px] font-medium text-primary flex items-center gap-1">
-                      <Check className="w-3 h-3" aria-hidden="true" /> 10% de desconto de parceria no 1º pagamento
+                      <Check className="w-3 h-3" aria-hidden="true" /> {formatDiscountBp(q.discount_bp)} de desconto de parceria no 1º pagamento
                     </p>
                   )}
                 </div>

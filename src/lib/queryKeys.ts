@@ -51,6 +51,7 @@ export const queryKeys = {
   partnerCommissions: (coachId: string | null, partnerId: string | null, all: boolean) =>
     ["partner-commissions", coachId, partnerId, all] as const,
   coachAccessCodes: (coachId: string | null) => ["coach-access-codes", coachId] as const,
+  coachAttributions: (coachId: string | null) => ["coach-attributions", coachId] as const,
   partnerReferrals: (partnerId: string | null) => ["partner-referrals", partnerId] as const,
   studentAttribution: (studentId: string | null) => ["student-attribution", studentId] as const,
 

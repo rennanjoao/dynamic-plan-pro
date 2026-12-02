@@ -72,7 +72,7 @@ Deno.serve(async (req: Request) => {
       .eq("coach_id", coachId)
       .eq("partner_id", partnerId)
       .eq("eligible", true)
-      .eq("status", "available")
+      .in("status", ["pending", "available"])
       .is("period_id", null)
       .gte("created_at", `${periodStart}T00:00:00Z`)
       .lte("created_at", `${periodEnd}T23:59:59Z`)

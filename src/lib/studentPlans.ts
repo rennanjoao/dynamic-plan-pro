@@ -26,6 +26,10 @@ export interface StudentPlan {
   sort_order: number;
   /** coaching = consultoria; access = só acesso ao app; one_off = ajuste avulso. */
   kind?: "coaching" | "access" | "one_off" | string | null;
+  /** Desconto (bp) para aluno indicado por parceira, no 1º pagamento. 1000 = 10%. */
+  partner_discount_bp?: number | null;
+  /** Este plano gera comissão para a parceira que indicou o aluno. */
+  partner_commission?: boolean | null;
 }
 
 /** Fallback usado se o catálogo do banco estiver indisponível. */

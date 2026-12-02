@@ -201,6 +201,22 @@ export function usePartnerReferrals(partnerId: string | null) {
   });
 }
 
+/** Indicações (aluno → parceira) do coach. RLS: coach_id = auth.uid(). */
+export function useCoachAttributions(coachId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.coachAttributions(coachId),
+    queryFn: async (): Promise<{ student_id: string; partner_id: string; attributed_at: string | null }[]> => {
+      if (!coachId) return [];
+      const { data } = await supabase
+        .from("partner_attributions")
+        .select("student_id, partner_id, attributed_at")
+        .eq("coach_id", coachId);
+      return (data ?? []) as { student_id: string; partner_id: string; attributed_at: string | null }[];
+    },
+    enabled: !!coachId,
+  });
+}
+
 /** Atribuição de origem de um aluno (usada pelo coach na confirmação de pagamento). */
 export function useStudentAttribution(studentId: string | null) {
   return useQuery({

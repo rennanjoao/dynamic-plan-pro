@@ -14,12 +14,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import {
   useCoachStudentsPaged, useCoachStudentsLite,
-  type StudentListFilter, type StudentStatus,
+  type StudentListFilter, type StudentListSort, type StudentStatus,
 } from "@/hooks/useCoachStudents";
 import {
   AlertTriangle, CheckCircle2, Search, Filter, Users,
   ArrowLeft, Loader2, DollarSign, User, LogOut, Activity, Sparkles, UserPlus, MessageSquareReply,
-  CalendarClock, ChevronLeft, ChevronRight,
+  CalendarClock, ChevronLeft, ChevronRight, ArrowUpDown, GripVertical,
 } from "lucide-react";
 import CoachNotificationBell from "@/components/coach/CoachNotificationBell";
 import { Input } from "@/components/ui/input";
@@ -49,6 +49,12 @@ import { usePlatformBilling, worstPlatformStatus } from "@/hooks/usePlatformBill
 import { PrivacyProvider, PrivacyToggle, Private } from "@/components/coach/PrivacyMode";
 import { coachSignature, useOwnCoachIdentity } from "@/hooks/useCoachIdentity";
 import { InviteDialog } from "@/components/coach/dashboard/InviteDialog";
+import { OrganizeStudentsDialog } from "@/components/coach/dashboard/OrganizeStudentsDialog";
+
+const SORT_STORAGE_KEY = "coach_student_sort";
+function readSort(): StudentListSort {
+  try { return localStorage.getItem(SORT_STORAGE_KEY) === "manual" ? "manual" : "priority"; } catch { return "priority"; }
+}
 import { BusyWeekManager } from "@/components/coach/busy-week/BusyWeekManager";
 
 const ProtocolBuilder = lazyWithRetry(() => import("@/components/coach/ProtocolBuilder"));
@@ -70,6 +76,12 @@ function CoachDashboardInner() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StudentListFilter>("all");
+  const [sort, setSortState] = useState<StudentListSort>(readSort);
+  const setSort = (v: StudentListSort) => {
+    setSortState(v);
+    try { localStorage.setItem(SORT_STORAGE_KEY, v); } catch { /* sem armazenamento */ }
+  };
+  const [organizeOpen, setOrganizeOpen] = useState(false);
   const [view, setView] = useState<CoachView>("list");
   const [selectedStudent, setSelectedStudent] = useState<StudentStatus | null>(null);
   const [showProfile, setShowProfile] = useState(false);
@@ -103,6 +115,7 @@ function CoachDashboardInner() {
     students: pagedStudents,
     awaitingQueue,
     filteredAll,
+    manualOrderedAll,
     filteredCount,
     stats,
     isLoading,
@@ -111,12 +124,13 @@ function CoachDashboardInner() {
     pageSize: STUDENTS_PER_PAGE,
     search,
     filter,
+    sort,
   });
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / STUDENTS_PER_PAGE));
   const safePage = Math.min(studentPage, totalPages - 1);
 
-  useEffect(() => { setStudentPage(0); }, [search, filter]);
+  useEffect(() => { setStudentPage(0); }, [search, filter, sort]);
 
   const { data: allStudents = [] } = useCoachStudentsLite(coachId);
   const { data: platformCharges = [] } = usePlatformBilling(coachId);
@@ -414,6 +428,19 @@ function CoachDashboardInner() {
                   <SelectItem value="ok">Em dia</SelectItem>
                 </SelectContent>
               </Select>
+              <Select value={sort} onValueChange={(v) => setSort(v as StudentListSort)}>
+                <SelectTrigger className="w-40 h-9 text-sm" aria-label="Ordem da lista">
+                  <ArrowUpDown className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="priority">Prioridade</SelectItem>
+                  <SelectItem value="manual">Minha ordem</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => setOrganizeOpen(true)} disabled={stats.total === 0}>
+                <GripVertical className="w-4 h-4" /> Organizar
+              </Button>
               <BadgeLegend />
               <Button size="sm" onClick={() => setInviteOpen(true)} className="h-9 gap-1.5" disabled={!coachId}>
                 <UserPlus className="w-4 h-4" /> Convidar
@@ -540,6 +567,15 @@ function CoachDashboardInner() {
         {busyWeekOpen && (
           <BusyWeekManager open={busyWeekOpen} onOpenChange={setBusyWeekOpen} coachId={coachId} />
         )}
+        <OrganizeStudentsDialog
+          open={organizeOpen}
+          onOpenChange={setOrganizeOpen}
+          students={manualOrderedAll.map((s) => ({ id: s.id, name: s.name }))}
+          onSaved={() => {
+            setSort("manual");
+            qc.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("coach-students") });
+          }}
+        />
         {coachId && (
           <InviteDialog
             open={inviteOpen}

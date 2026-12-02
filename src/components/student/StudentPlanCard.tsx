@@ -19,7 +19,7 @@ import { CreditCard, ChevronDown, Loader2, RefreshCw, Repeat, Clock, X } from "l
 import { formatCents, toCents } from "@/lib/studentPlans";
 import { useMyStudentSubscription, useStudentPlanCatalog } from "@/hooks/useStudentPlans";
 import { usePlanCheckout } from "@/hooks/usePlanCheckout";
-import { fetchMyPlanQuotes, formatDay } from "@/lib/studentAccess";
+import { fetchMyPlanQuotes, formatDay, formatDiscountBp } from "@/lib/studentAccess";
 import type { CatalogPlanLike } from "@/lib/serviceContract";
 
 /** Plano mostrado ao aluno, já com o preço final dele (desconto de parceria incluído). */
@@ -32,6 +32,7 @@ interface OfferPlan {
   duration_months: number;
   kind: string;
   partner_applied: boolean;
+  discount_bp?: number;
 }
 
 const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
@@ -176,7 +177,7 @@ export function StudentPlanCard({ userId }: { userId: string | null | undefined 
   const availablePlans: OfferPlan[] = quotes
     ? quotes.filter((q) => q.kind !== "one_off").map((q) => ({
         id: q.plan_id, slug: q.slug, name: q.name, price_cents: q.final_cents, list_cents: q.list_cents,
-        duration_months: q.duration_months, kind: q.kind, partner_applied: q.partner_applied,
+        duration_months: q.duration_months, kind: q.kind, partner_applied: q.partner_applied, discount_bp: q.discount_bp,
       }))
     : ownCatalog
         .filter((p) => p.kind !== "one_off")
@@ -342,7 +343,7 @@ export function StudentPlanCard({ userId }: { userId: string | null | undefined 
                     {plan.duration_months === 1 ? "mês" : "meses"}
                     {plan.kind === "access" ? " · só acesso ao app" : null}
                     {plan.partner_applied ? (
-                      <span className="ml-1 text-primary font-semibold">-10% parceria (1º pagamento)</span>
+                      <span className="ml-1 text-primary font-semibold">-{formatDiscountBp(plan.discount_bp)} parceria (1º pagamento)</span>
                     ) : discountLabel(plan, availablePlans) ? (
                       <span className="ml-1 text-primary font-semibold">
                         {discountLabel(plan, availablePlans)}

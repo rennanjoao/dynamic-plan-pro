@@ -25,7 +25,7 @@ Deno.serve(async (req: Request) => {
       .from("partner_commissions")
       .update({ status: "paid", paid_at: nowISO })
       .eq("eligible", true)
-      .eq("status", "available");
+      .in("status", ["pending", "available"]);
 
     if (periodId) {
       const { data: period } = await admin

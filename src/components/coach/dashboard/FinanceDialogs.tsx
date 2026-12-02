@@ -17,7 +17,7 @@ import { PAYMENT_METHODS, chargeCents, copyPaymentLink } from "@/lib/financeActi
 import type { StudentPlan } from "@/lib/studentPlans";
 import { planKindOf } from "@/lib/serviceContract";
 import {
-  addDaysKey, createPlanCharge, fetchPlanQuote, formatBRL, formatDay, settleCharge,
+  addDaysKey, createPlanCharge, fetchPlanQuote, formatBRL, formatDay, formatDiscountBp, settleCharge,
   type PlanQuote,
 } from "@/lib/studentAccess";
 
@@ -163,7 +163,7 @@ export function ChargeDialog({ open, onOpenChange, student, plans, coachId, onDo
                   </div>
                   {quote.partner_applied && (
                     <p className="text-primary font-medium">
-                      10% de parceria (código {quote.partner_code}) no 1º pagamento · de {formatBRL(quote.list_cents)}
+                      {formatDiscountBp(quote.discount_bp)} de parceria (código {quote.partner_code}) no 1º pagamento · de {formatBRL(quote.list_cents)}
                     </p>
                   )}
                   {planKindOf(quote) === "access" && <p className="text-muted-foreground">Mantém o app e os check-ins, sem alertas de acompanhamento para você.</p>}
