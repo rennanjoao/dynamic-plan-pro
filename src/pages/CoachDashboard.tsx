@@ -48,7 +48,7 @@ import { ProfileDialog } from "@/components/coach/dashboard/ProfileDialog";
 import { usePlatformBilling, worstPlatformStatus } from "@/hooks/usePlatformBilling";
 import { PrivacyProvider, PrivacyToggle, Private } from "@/components/coach/PrivacyMode";
 import { coachSignature, useOwnCoachIdentity } from "@/hooks/useCoachIdentity";
-import { InviteStudentDialog } from "@/components/coach/dashboard/InviteStudentDialog";
+import { InviteDialog } from "@/components/coach/dashboard/InviteDialog";
 import { BusyWeekManager } from "@/components/coach/busy-week/BusyWeekManager";
 
 const ProtocolBuilder = lazyWithRetry(() => import("@/components/coach/ProtocolBuilder"));
@@ -416,7 +416,7 @@ function CoachDashboardInner() {
               </Select>
               <BadgeLegend />
               <Button size="sm" onClick={() => setInviteOpen(true)} className="h-9 gap-1.5" disabled={!coachId}>
-                <UserPlus className="w-4 h-4" /> Convidar aluno
+                <UserPlus className="w-4 h-4" /> Convidar
               </Button>
               <Button
                 size="sm"
@@ -541,7 +541,7 @@ function CoachDashboardInner() {
           <BusyWeekManager open={busyWeekOpen} onOpenChange={setBusyWeekOpen} coachId={coachId} />
         )}
         {coachId && (
-          <InviteStudentDialog
+          <InviteDialog
             open={inviteOpen}
             onOpenChange={setInviteOpen}
             coachId={coachId}

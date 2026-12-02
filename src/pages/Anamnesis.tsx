@@ -81,7 +81,7 @@ const Anamnesis = () => {
   // deixa de existir e o autosave continua igual.
   const [formStep, setFormStep] = useState(1);
   const TOTAL_FORM_STEPS = 4;
-  // Link do convite do coach (InviteStudentDialog): /anamnesis?codigo=XXXX já
+  // Link do convite do coach (InviteDialog): /anamnesis?codigo=XXXX já
   // chega com o código preenchido — a aluna só confirma.
   const [inviteCode, setInviteCode] = useState(() => (searchParams.get("codigo") ?? "").trim().toUpperCase());
   // Código de parceria (ELT-…) já validado na etapa 1 — quando presente, o
@@ -669,7 +669,7 @@ const Anamnesis = () => {
           </div>
           
           <form onSubmit={handleValidateCode} className="space-y-4">
-            <input type="text" placeholder="EX: ELITE2026" value={inviteCode} onChange={e => setInviteCode(e.target.value.toUpperCase())}
+            <input type="text" placeholder="EX: ELT-7K4P92" value={inviteCode} onChange={e => setInviteCode(e.target.value.toUpperCase())}
               className="w-full text-center text-2xl tracking-[0.3em] font-black px-4 py-5 rounded-xl bg-background/50 border-2 border-border/60 outline-none focus:border-primary/80 uppercase transition-all placeholder:tracking-normal placeholder:font-normal" />
             
             <Button type="submit" size="lg" className="w-full h-14 text-base font-bold glow-primary mt-2" disabled={validating}>
