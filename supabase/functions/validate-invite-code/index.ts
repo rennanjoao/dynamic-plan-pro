@@ -47,27 +47,9 @@ serve(async (req) => {
       `ELT-${withoutPrefix}`,
     ])).filter(Boolean);
 
-    let coach: { coach_id?: string; coach_name?: string; notification_email?: string } | null = null;
-    for (const c of candidates) {
-      const { data, error } = await admin.rpc("get_coach_by_invite_code", { p_code: c });
-      if (error) throw error;
-      const row = Array.isArray(data) ? data[0] : null;
-      if (row?.coach_id) { coach = row; break; }
-    }
-    if (coach?.coach_id) {
-      return new Response(JSON.stringify({
-        valid: true,
-        coach_id: coach.coach_id,
-        coach_name: coach.coach_name,
-        // E-mail do coach não é mais exposto nesta rota pública: o aviso ao
-        // coach é resolvido no servidor (notify-coach). Mantido null por compat.
-        notification_email: null,
-      }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Fallback: código de acesso de parceria (ex.: ELT-7K4P92)
+    // Código fixo do coach (profiles.invite_code) não vale mais: todo acesso
+    // agora é por convite de uso único (access_codes), gerado no botão
+    // "Convidar" do painel do coach.
     let access: { id?: string; code?: string; coach_id?: string; status?: string; expires_at?: string } | null = null;
     for (const c of candidates) {
       const { data: acRows, error: acErr } = await admin.rpc("resolve_access_code", { p_code: c });

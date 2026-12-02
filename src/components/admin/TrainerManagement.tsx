@@ -3,7 +3,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -11,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmProvider";
 import {
-  UserPlus, Users, Trash2, Shield, Mail, Key, Dices, LockKeyhole,
+  UserPlus, Users, Trash2, Shield, Mail, LockKeyhole,
   Ban, BanIcon, Clock, Copy, Link2, RefreshCw, CheckCircle2, Loader2,
   Award, DollarSign
 } from "lucide-react";
@@ -78,7 +77,6 @@ export const TrainerManagement = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [invites, setInvites] = useState<CoachInvite[]>([]);
   const [inviteLoading, setInviteLoading] = useState(false);
-  const [newInvite, setNewInvite] = useState({ email: "", expiresInDays: 30, note: "", lifetime: false });
   const [newTrainer, setNewTrainer] = useState({
     email: "",
     password: "",
@@ -123,33 +121,6 @@ export const TrainerManagement = () => {
         body: { action: "list-invites" },
       });
       if (!error && data?.invites) setInvites(data.invites);
-    } finally {
-      setInviteLoading(false);
-    }
-  };
-
-  const handleGenerateInvite = async () => {
-    if (!newInvite.email) {
-      toast.error("O email do coach é obrigatório para enviar o convite.");
-      return;
-    }
-    setInviteLoading(true);
-    try {
-      const { data, error } = await supabase.functions.invoke<ManageTrainersResponse>("manage-trainers", {
-        body: { 
-          action: "generate-coach-invite", 
-          email: newInvite.email, 
-          expiresInDays: newInvite.expiresInDays, 
-          note: newInvite.note,
-          lifetime: newInvite.lifetime,
-        },
-      });
-      if (error || data?.error) throw new Error(data?.error || "Erro ao gerar convite");
-      toast.success("Convite gerado e enviado por e-mail!");
-      setNewInvite({ email: "", expiresInDays: 30, note: "", lifetime: false });
-      loadInvites();
-    } catch (e: unknown) {
-      toast.error(getErrorMessage(e, "Erro ao gerar convite"));
     } finally {
       setInviteLoading(false);
     }
@@ -209,28 +180,6 @@ export const TrainerManagement = () => {
       loadTrainers();
     } catch {
       toast.error("Erro ao atualizar email");
-    }
-  };
-
-  const handleUpdateInviteCode = async (trainerId: string, newCode: string) => {
-    try {
-      const code = newCode.trim().toUpperCase();
-      if (!code) throw new Error("O código não pode estar vazio.");
-
-      const { error } = await supabase
-        .from("profiles")
-        .update({ invite_code: code })
-        .eq("user_id", trainerId);
-
-      if (error) {
-        if (error.code === "23505") throw new Error("Este código já está em uso por outro profissional.");
-        throw error;
-      }
-
-      toast.success("Código de convite salvo!");
-      loadTrainers();
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error, "Erro ao salvar código"));
     }
   };
 
@@ -323,7 +272,6 @@ export const TrainerManagement = () => {
               trainer={trainer}
               onDelete={handleDeleteTrainer}
               onUpdateEmail={handleUpdateNotificationEmail}
-              onUpdateCode={handleUpdateInviteCode}
               onUpdateTrial={handleUpdateTrial}
               onUpdatePassword={handleUpdatePassword}
               onBlock={handleBlockUser}
@@ -394,57 +342,9 @@ export const TrainerManagement = () => {
             <DialogTitle>Convites para Coach</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="rounded-xl border border-border bg-card/40 p-4 space-y-3">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Gerar novo convite</p>
-              
-              <div className="grid grid-cols-1 gap-3">
-                <div>
-                  <Label className="text-xs">Email do Coach *</Label>
-                  <Input
-                    type="email"
-                    value={newInvite.email}
-                    onChange={(e) => setNewInvite({ ...newInvite, email: e.target.value })}
-                    placeholder="coach@exemplo.com"
-                    className="mt-1 h-9 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs" htmlFor="invite-days">Link válido por (dias)</Label>
-                  <Input
-                    id="invite-days"
-                    type="number" min={1} max={90}
-                    value={newInvite.expiresInDays}
-                    onChange={(e) => setNewInvite({ ...newInvite, expiresInDays: Number(e.target.value) || 30 })}
-                    className="mt-1 h-9 text-sm"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs">Observação (opcional)</Label>
-                  <Input
-                    value={newInvite.note}
-                    onChange={(e) => setNewInvite({ ...newInvite, note: e.target.value })}
-                    placeholder="Ex: Novo Profissional"
-                    className="mt-1 h-9 text-sm"
-                  />
-                </div>
-              </div>
-              <div className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2">
-                <div>
-                  <Label htmlFor="invite-lifetime" className="text-xs font-semibold">Coach parceiro (vitalício)</Label>
-                  <p className="text-[11px] text-muted-foreground">
-                    {newInvite.lifetime ? "A conta nasce sem cobrança da plataforma, até você mudar." : "Desligado: a conta começa com 30 dias de teste."}
-                  </p>
-                </div>
-                <Switch id="invite-lifetime" checked={newInvite.lifetime} onCheckedChange={(v) => setNewInvite({ ...newInvite, lifetime: v })} />
-              </div>
-              <Button onClick={handleGenerateInvite} disabled={inviteLoading} className="w-full gap-2">
-                {inviteLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
-                Gerar Link e Enviar Email
-              </Button>
-            </div>
+            <p className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs text-muted-foreground">
+              Para convidar um novo coach, use o botão <strong className="text-foreground">Convidar</strong> no painel do coach e escolha <strong className="text-foreground">Coach</strong>. A mensagem já sai pronta para o WhatsApp.
+            </p>
 
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Convites gerados</p>
@@ -507,23 +407,20 @@ export const TrainerManagement = () => {
 };
 
 /* ── Linha do treinador com edição inline + bloquear + plano ─────────── */
-function TrainerRow({ trainer, onDelete, onUpdateEmail, onUpdateCode, onUpdateTrial, onUpdatePassword, onBlock }: {
+function TrainerRow({ trainer, onDelete, onUpdateEmail, onUpdateTrial, onUpdatePassword, onBlock }: {
   trainer: Trainer;
   onDelete: (id: string) => void;
   onUpdateEmail: (id: string, email: string) => void;
-  onUpdateCode: (id: string, code: string) => void;
   onUpdateTrial: (id: string, trialEndsAt: string | null) => void;
   onUpdatePassword: (id: string, password: string) => void;
   onBlock: (id: string, blockedUntil: string | null) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const [editingCode, setEditingCode] = useState(false);
   const [editingPassword, setEditingPassword] = useState(false);
   const [editingBlock, setEditingBlock] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
 
   const [emailVal, setEmailVal] = useState(trainer.notification_email || trainer.email || "");
-  const [codeVal, setCodeVal] = useState(trainer.invite_code || "");
   const [passwordVal, setPasswordVal] = useState("");
   const [blockDate, setBlockDate] = useState("");
 
@@ -532,13 +429,8 @@ function TrainerRow({ trainer, onDelete, onUpdateEmail, onUpdateCode, onUpdateTr
 
   const blocked = isBlocked(trainer.blocked_until);
 
-  const generateRandomCode = () => {
-    setCodeVal(Math.random().toString(36).substring(2, 8).toUpperCase());
-  };
-
   const closeAll = () => {
     setEditing(false);
-    setEditingCode(false);
     setEditingPassword(false);
     setEditingBlock(false);
     setEditingPlan(false);
@@ -595,9 +487,6 @@ function TrainerRow({ trainer, onDelete, onUpdateEmail, onUpdateCode, onUpdateTr
           <Button variant="ghost" size="sm" onClick={() => { closeAll(); setEditingBlock(!editingBlock); }}
             title={blocked ? "Desbloquear acesso" : "Bloquear acesso (Login)"} className={blocked ? "text-emerald-600" : "text-destructive"}>
             {blocked ? <BanIcon className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => { closeAll(); setEditingCode(!editingCode); }} title="Editar código de convite">
-            <Key className="w-4 h-4 text-muted-foreground" />
           </Button>
           <Button variant="ghost" size="sm" onClick={() => { closeAll(); setEditing(!editing); }} title="Editar email de notificação">
             <Mail className="w-4 h-4 text-muted-foreground" />
@@ -701,24 +590,6 @@ function TrainerRow({ trainer, onDelete, onUpdateEmail, onUpdateCode, onUpdateTr
         </div>
       )}
 
-      {editingCode && (
-        <div className="flex gap-2 items-center pt-1 border-t border-border/20 mt-2">
-          <div className="flex-1">
-            <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Código de Convite</p>
-            <div className="flex gap-2">
-              <Input type="text" value={codeVal} onChange={(e) => setCodeVal(e.target.value.toUpperCase())}
-                placeholder="Ex: ELITE2026" className="h-8 text-xs font-mono uppercase" />
-              <Button size="sm" variant="outline" className="h-8 px-2 shrink-0" onClick={generateRandomCode} title="Gerar código aleatório">
-                <Dices className="w-4 h-4 text-primary" />
-              </Button>
-            </div>
-          </div>
-          <Button size="sm" className="mt-4 h-8 text-xs" onClick={() => { onUpdateCode(trainer.id, codeVal); setEditingCode(false); }}>
-            Salvar
-          </Button>
-        </div>
-      )}
-
       {editingPassword && (
         <div className="flex gap-2 items-center pt-1 border-t border-border/20 mt-2">
           <div className="flex-1">
@@ -737,10 +608,6 @@ function TrainerRow({ trainer, onDelete, onUpdateEmail, onUpdateCode, onUpdateTr
         <p className="text-[10px] text-muted-foreground flex items-center gap-1">
           <Mail className="w-3 h-3" />
           Notificações: {trainer.notification_email || trainer.email || "—"}
-        </p>
-        <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-          <Key className="w-3 h-3" />
-          Código: <span className="font-mono font-bold text-foreground">{trainer.invite_code || "Não gerado"}</span>
         </p>
         
         {/* Status do Plano */}

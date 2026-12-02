@@ -182,12 +182,12 @@ export function PartnersTab({ coachId }: { coachId: string | null }) {
         </div>
       </CardContent></Card>
 
-      {/* Códigos gerados — a geração em si mora no Perfil (aba Geração de código) */}
+      {/* Códigos gerados — a geração mora no botão "Convidar" do painel (InviteDialog) */}
       <Card><CardContent className="p-4 space-y-3">
         <h3 className="text-sm font-bold">Códigos gerados</h3>
         <p className="text-[11px] text-muted-foreground">
-          Para gerar um novo código (aluno, indicação ou convite de parceria), use a aba
-          “Geração de código” no seu Perfil.
+          Para gerar um novo convite (aluno, indicação ou parceria), use o botão
+          “Convidar” na lista de alunos.
         </p>
         <div className="space-y-1.5 max-h-64 overflow-y-auto">
           {codes.length === 0 && <p className="text-xs text-muted-foreground">Nenhum código gerado ainda.</p>}
