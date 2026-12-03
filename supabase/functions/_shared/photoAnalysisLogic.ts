@@ -32,9 +32,10 @@ export const POSTURE_ITEMS: { key: string; where: string; what: string }[] = [
 const GRAUS = ["ok", "observar", "investigar", "nao_visivel"] as const;
 type Grau = typeof GRAUS[number];
 
-export const POSTURE_PROMPT_VERSION = 1;
+export const POSTURE_PROMPT_VERSION = 2;
 
-export const POSTURE_SYSTEM_PROMPT = `Você faz uma TRIAGEM VISUAL EDUCACIONAL de postura (não é diagnóstico) a partir de 4 fotos de uma aluna de musculação, para o profissional de Educação Física dela.
+export const POSTURE_SYSTEM_PROMPT = `Você faz uma TRIAGEM VISUAL EDUCACIONAL de postura (não é diagnóstico) a partir de 4 fotos de uma pessoa que treina musculação, para o profissional de Educação Física responsável.
+O sexo informado na anamnese vem junto das fotos (quando houver): use-o para ler a anatomia corretamente e não presuma o sexo pela imagem.
 
 Siga nesta ordem:
 1. Qualidade das fotos: a pessoa está relaxada ou posando (peito estufado, barriga presa, bumbum empinado)? A câmera está reta, na altura do quadril, ou inclinada / perto demais / grande angular? A roupa deixa ver ombros, cintura, pelve, joelhos e pés?
@@ -59,7 +60,8 @@ Responda SOMENTE com JSON válido, sem markdown, sem texto fora do JSON, exatame
 {"qualidade_foto":{"postura":"relaxada|posando|incerto","camera":"ok|inclinada|perto_demais|incerto","roupa_permite_ver":"sim|parcial|nao"},"desvios":{${POSTURE_ITEMS.map((i) => `"${i.key}":{"descricao":"...","grau":"ok|observar|investigar|nao_visivel"}`).join(",")}},"confianca":0.0}
 "confianca" vai de 0.0 a 1.0: o quanto as fotos permitem uma leitura segura.`;
 
-export const AESTHETIC_SYSTEM_PROMPT = `Você analisa fotos corporais (frente e costas) de um aluno de fitness para o coach dele.
+export const AESTHETIC_SYSTEM_PROMPT = `Você analisa fotos corporais (frente e costas) de um aluno ou aluna de fitness para o coach.
+- Se o sexo informado na anamnese vier junto, leia gordura, definição e volume com a referência desse sexo (homens e mulheres distribuem gordura e massa de forma diferente). Não presuma o sexo pela imagem.
 Responda SOMENTE com um JSON válido, sem markdown, sem texto fora do JSON, exatamente neste formato:
 {"gordura_visual":"...","definicao":"...","volume_muscular":"...","simetria":"...","reliability":0.0}
 - Descrições curtas e qualitativas (ex.: "moderada", "boa definição no tronco", "levemente assimétrico à direita").
@@ -70,6 +72,24 @@ Responda SOMENTE com um JSON válido, sem markdown, sem texto fora do JSON, exat
 - NUNCA cite peso, %BF ou qualquer número clínico.
 - NUNCA emita diagnóstico clínico, mesmo que o contexto mencione lesão ou condição de saúde.
 - reliability: 0.0 a 1.0 conforme a confiabilidade da comparação com as fotos de referência anterior (frente+costas). Se não houver esse par anterior completo, use 0.`;
+
+/**
+ * Sexo informado na anamnese ("gender": "F"/"M"; legados "genero"/"sexo").
+ * null quando não informado — a IA então não presume nada.
+ */
+export function sexoFromAnamnesis(payload: unknown): "masculino" | "feminino" | null {
+  const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
+  const raw = String(p.gender ?? p.genero ?? p.sexo ?? "").trim().toLowerCase();
+  if (!raw) return null;
+  if (raw === "m" || raw.startsWith("masc") || raw === "male" || raw === "homem") return "masculino";
+  if (raw === "f" || raw.startsWith("fem") || raw === "female" || raw === "mulher") return "feminino";
+  return null;
+}
+
+/** Linha de contexto enviada junto das fotos. Vazia sem sexo informado. */
+export function sexoContextLine(sexo: "masculino" | "feminino" | null): string {
+  return sexo ? `Sexo informado na anamnese: ${sexo}.` : "Sexo não informado na anamnese.";
+}
 
 /**
  * Tira o JSON de dentro da resposta do modelo: ignora bloco de raciocínio

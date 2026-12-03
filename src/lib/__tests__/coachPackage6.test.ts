@@ -217,3 +217,24 @@ describe("dicas de foto padronizadas", () => {
     expect(photoGuideTips("M").map((t) => t.text).join()).toContain("Sunga");
   });
 });
+
+describe("IA de fotos — aluno homem ou mulher", () => {
+  it("lê o sexo da anamnese (F/M e legados) e não presume quando falta", async () => {
+    const { sexoFromAnamnesis, sexoContextLine } = await import("../../../supabase/functions/_shared/photoAnalysisLogic");
+    expect(sexoFromAnamnesis({ gender: "M" })).toBe("masculino");
+    expect(sexoFromAnamnesis({ gender: "F" })).toBe("feminino");
+    expect(sexoFromAnamnesis({ genero: "Masculino" })).toBe("masculino");
+    expect(sexoFromAnamnesis({ sexo: "feminino" })).toBe("feminino");
+    expect(sexoFromAnamnesis({})).toBeNull();
+    expect(sexoFromAnamnesis(null)).toBeNull();
+    expect(sexoContextLine("masculino")).toBe("Sexo informado na anamnese: masculino.");
+    expect(sexoContextLine(null)).toContain("não informado");
+  });
+
+  it("os prompts não tratam todo mundo como aluna", async () => {
+    const { POSTURE_SYSTEM_PROMPT, AESTHETIC_SYSTEM_PROMPT } = await import("../../../supabase/functions/_shared/photoAnalysisLogic");
+    expect(POSTURE_SYSTEM_PROMPT).not.toMatch(/uma aluna|dela\./);
+    expect(POSTURE_SYSTEM_PROMPT).toContain("sexo informado");
+    expect(AESTHETIC_SYSTEM_PROMPT).toContain("sexo informado");
+  });
+});
