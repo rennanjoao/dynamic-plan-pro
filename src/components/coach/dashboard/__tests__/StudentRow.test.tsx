@@ -44,4 +44,20 @@ describe("linha do aluno no painel do coach", () => {
     await userEvent.click(screen.getByTestId("row-reply-button"));
     expect(h.onLatestFeedback).toHaveBeenCalledWith(pending);
   });
+
+  it("pausar: menu mostra Pausar; pausado mostra selo, data e Retomar", async () => {
+    const onTogglePause = vi.fn();
+    const { unmount } = render(<TooltipProvider><StudentRow student={student} {...handlers()} onTogglePause={onTogglePause} /></TooltipProvider>);
+    await userEvent.click(screen.getByRole("button", { name: /mais ações para maria silva/i }));
+    await userEvent.click(await screen.findByText("Pausar aluno"));
+    expect(onTogglePause).toHaveBeenCalledWith(student);
+    unmount();
+
+    const paused = { ...student, pausedAt: "2026-12-01T12:00:00Z", pausedReason: "Viajando" } as StudentStatus;
+    render(<TooltipProvider><StudentRow student={paused} {...handlers()} onTogglePause={onTogglePause} /></TooltipProvider>);
+    expect(screen.getByTestId("paused-badge")).toBeTruthy();
+    expect(screen.getByText(/Pausado desde 01\/12 · Viajando/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /mais ações para maria silva/i }));
+    expect(await screen.findByText("Retomar aluno")).toBeTruthy();
+  });
 });

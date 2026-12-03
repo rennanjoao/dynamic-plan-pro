@@ -15,6 +15,7 @@
 // Body: { studentId: string }
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
 import { redactForAI } from "../_shared/aiPrivacy.ts";
@@ -55,6 +56,12 @@ serve(async (req) => {
     const coachId = link?.coach_id as string | undefined;
     const allowed = user.id === studentId || !!isAdmin || (!!coachId && coachId === user.id);
     if (!allowed) throw new Error("Acesso negado");
+    // Aluno pausado pelo coach: o radar não é recalculado pelo próprio aluno.
+    if (await skipAiForPausedStudent(admin, studentId, user.id)) {
+      return new Response(JSON.stringify({ ok: true, skipped: "aluno_pausado" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     if (!coachId) {
       return new Response(JSON.stringify({ ok: true, skipped: "sem_coach" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },

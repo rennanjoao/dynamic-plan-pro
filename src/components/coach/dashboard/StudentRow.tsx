@@ -1,7 +1,7 @@
 import type { StudentStatus } from "@/hooks/useCoachStudents";
 import {
   ClipboardList, Dumbbell, History, Activity, X, MessageSquare, MoreVertical, MessageSquareReply,
-  ChevronRight, LineChart, UserRound, PersonStanding,
+  ChevronRight, LineChart, UserRound, PersonStanding, PauseCircle, PlayCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,8 +13,10 @@ import { waitingLabel } from "@/lib/coachPending";
 import type { StudentProfileTab } from "./StudentProfileSheet";
 
 export function StudentRow({
-  student, onOpenProfile, onProtocol, onUnlink, onLatestFeedback,
+  student, onOpenProfile, onProtocol, onUnlink, onLatestFeedback, onTogglePause,
 }: {
+  /** Pausa/retoma o aluno (fica no painel, fora do radar e sem análise de IA). */
+  onTogglePause?: (s: StudentStatus) => void;
   student: StudentStatus;
   /** Abre a ficha do aluno (opcionalmente numa aba específica). */
   onOpenProfile: (s: StudentStatus, tab?: StudentProfileTab) => void;
@@ -47,6 +49,10 @@ export function StudentRow({
   const initials = safeName.split(" ").slice(0, 2).map((n) => n[0] || "").join("");
   const { privacy } = usePrivacyMode();
   const awaiting = student.awaitingReply;
+  const paused = !!student.pausedAt;
+  const pausedSince = paused
+    ? new Date(student.pausedAt as string).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
+    : "";
 
   let displayWeight: string | number | undefined;
   if (typeof student.currentWeight === "object" && student.currentWeight !== null) {
@@ -59,7 +65,9 @@ export function StudentRow({
   return (
     <div
       data-testid={`student-row-${student.id}`}
+      data-paused={paused || undefined}
       className={`flex items-center gap-3 sm:gap-4 px-3 sm:px-4 py-3.5 rounded-xl border transition-colors ${
+        paused ? "bg-muted/40 border-dashed border-border opacity-80" :
         student.alertLevel === "critical" ? "bg-red-50/60 border-red-100 dark:bg-red-950/20 dark:border-red-900" :
         student.alertLevel === "warning"  ? "bg-amber-50/50 border-amber-100 dark:bg-amber-950/20 dark:border-amber-900" :
         "bg-card border-border"
@@ -86,7 +94,15 @@ export function StudentRow({
             <Private as="span" className="text-sm font-semibold text-foreground truncate">{safeName}</Private>
             <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           </button>
-          {student.accessOnly ? (
+          {paused ? (
+            <span
+              className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full border border-border bg-muted text-muted-foreground"
+              title={`Pausado desde ${pausedSince}${student.pausedReason ? ` · ${student.pausedReason}` : ""}. Fora do radar de alertas e sem análise automática de IA.`}
+              data-testid="paused-badge"
+            >
+              <PauseCircle className="w-3 h-3" aria-hidden="true" /> Pausado
+            </span>
+          ) : student.accessOnly ? (
             <span
               className="text-xs font-semibold px-2 py-0.5 rounded-full border border-border bg-muted text-muted-foreground"
               title="Plano só de acesso: faz check-ins, mas sem alertas de acompanhamento"
@@ -107,7 +123,11 @@ export function StudentRow({
           <InsightBadge situacao={student.insightSituacao} />
         </div>
         <p className="text-xs text-muted-foreground truncate">{student.goal || "Objetivo não definido"}</p>
-        {awaiting ? (
+        {paused ? (
+          <p className="text-xs mt-0.5 text-muted-foreground truncate">
+            Pausado desde {pausedSince}{student.pausedReason ? ` · ${student.pausedReason}` : ""}
+          </p>
+        ) : awaiting ? (
           <button
             type="button"
             onClick={() => onLatestFeedback(student)}
@@ -187,6 +207,13 @@ export function StudentRow({
               <ClipboardList className="w-4 h-4 mr-2" /> Anamnese
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {onTogglePause && (
+              <DropdownMenuItem onSelect={() => onTogglePause(student)} data-testid="row-toggle-pause">
+                {paused
+                  ? <><PlayCircle className="w-4 h-4 mr-2" /> Retomar aluno</>
+                  : <><PauseCircle className="w-4 h-4 mr-2" /> Pausar aluno</>}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => onUnlink(student)} className="text-destructive focus:text-destructive">
               <X className="w-4 h-4 mr-2" /> Desvincular aluno
             </DropdownMenuItem>

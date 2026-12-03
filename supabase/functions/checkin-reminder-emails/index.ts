@@ -85,7 +85,9 @@ Deno.serve(async (req: Request) => {
     const { data: links, error: linksErr } = await admin
       .from("coach_students")
       .select("student_id, coach_id, feedback_interval_days, warning_days, critical_days")
-      .eq("status", "active");
+      .eq("status", "active")
+      // Aluno pausado pelo coach não recebe lembrete de check-in.
+      .is("paused_at", null);
     if (linksErr) throw linksErr;
 
     if (!links || links.length === 0) {

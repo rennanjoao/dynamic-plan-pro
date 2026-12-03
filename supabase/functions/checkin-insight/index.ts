@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
 import { redactForAI } from "../_shared/aiPrivacy.ts";
@@ -50,6 +51,13 @@ serve(async (req) => {
       allowed = !!link;
     }
     if (!allowed) throw new Error("Acesso negado");
+
+    // Aluno pausado pelo coach: a IA não analisa o check-in que ele mesmo enviou.
+    if (await skipAiForPausedStudent(adminClient, current.student_id, user.id)) {
+      return new Response(JSON.stringify({ ok: true, skipped: "aluno_pausado" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const { data: existing } = await adminClient
       .from("checkin_ai_insights")
