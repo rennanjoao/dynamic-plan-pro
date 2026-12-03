@@ -14,7 +14,7 @@ export type AlertLevel = "critical" | "warning" | "ok";
  * "awaiting_reply" mostra o que falta O COACH responder e "bad_signal" quem
  * deu sinal ruim no último check-in.
  */
-export type StudentListFilter = "all" | AlertLevel | "awaiting_reply" | "bad_signal";
+export type StudentListFilter = "all" | AlertLevel | "awaiting_reply" | "bad_signal" | "paused";
 
 export interface WeightTrend {
   deltaKg: number | null;
@@ -67,6 +67,12 @@ export interface StudentStatus {
   accessOnly?: boolean;
   /** Posição na "Minha ordem" do coach (arrastar em Organizar); null = sem posição. */
   manualOrder?: number | null;
+  /**
+   * Pausado pelo coach (pausou a consultoria ou saiu): continua no painel, mas
+   * fora do radar de alertas e sem análise automática de IA.
+   */
+  pausedAt?: string | null;
+  pausedReason?: string | null;
 }
 
 export type StudentListSort = "priority" | "manual";
@@ -83,7 +89,7 @@ export interface PagedStudentsResult {
   students: StudentStatus[];
   totalCount: number;
   filteredCount: number;
-  stats: { total: number; critical: number; warning: number; ok: number; awaitingReply: number };
+  stats: { total: number; critical: number; warning: number; ok: number; awaitingReply: number; paused: number };
 }
 
 function daysSince(dateStr: string | null): number {
@@ -214,16 +220,23 @@ export function useCoachStudentsPaged(
       if (!links || links.length === 0) return { rows: [] as StudentStatus[] };
       const ids = links.map((l) => l.student_id);
 
-      // Ordem manual (coluna nova): se ainda não existir no banco, a lista segue sem ela.
+      // Ordem manual e pausa (colunas novas): se ainda não existirem no banco, a lista segue sem elas.
       const manualOrderBy = new Map<string, number | null>();
+      const pauseBy = new Map<string, { at: string; reason: string | null }>();
       try {
-        const { data: orderRows } = await sb
+        const { data: orderRows, error: orderErr } = await sb
           .from("coach_students")
-          .select("student_id, sort_order")
+          .select("student_id, sort_order, paused_at, paused_reason")
           .eq("coach_id", coachId)
           .eq("status", "active");
-        (orderRows ?? []).forEach((r: { student_id: string; sort_order: number | null }) => manualOrderBy.set(r.student_id, r.sort_order));
-      } catch { /* sem ordem manual */ }
+        const rowsOk = orderErr
+          ? (await sb.from("coach_students").select("student_id, sort_order").eq("coach_id", coachId).eq("status", "active")).data
+          : orderRows;
+        (rowsOk ?? []).forEach((r: { student_id: string; sort_order: number | null; paused_at?: string | null; paused_reason?: string | null }) => {
+          manualOrderBy.set(r.student_id, r.sort_order);
+          if (r.paused_at) pauseBy.set(r.student_id, { at: r.paused_at, reason: r.paused_reason ?? null });
+        });
+      } catch { /* sem ordem manual nem pausa */ }
 
       const [{ data: sProfiles }, { data: profiles }, { data: lastCi }, { data: protoRows }, { data: accessSubs }] = await Promise.all([
         supabase.from("student_profiles").select("user_id, full_name").in("user_id", ids),
@@ -316,6 +329,9 @@ export function useCoachStudentsPaged(
         // primeira abertura do protocolo pelo aluno.
         const referenceDate = lastFeedback ?? firstOpenedAt;
         const accessOnly = accessOnlyIds.has(sid);
+        const pause = pauseBy.get(sid) ?? null;
+        // Pausado: fica no painel, mas fora do radar (sem alerta, sinal ou fila de resposta).
+        const muted = accessOnly || !!pause;
 
         const name =
           sp?.full_name ||
@@ -330,7 +346,7 @@ export function useCoachStudentsPaged(
           lastFeedback,
           lastWorkout: null,
           lastMeal: null,
-          alertLevel: awaitingFirstProtocol || accessOnly ? "ok" : getAlertLevel(referenceDate, warning, critical),
+          alertLevel: awaitingFirstProtocol || muted ? "ok" : getAlertLevel(referenceDate, warning, critical),
           awaitingFirstProtocol,
           daysInactive: awaitingFirstProtocol ? 0 : daysSince(referenceDate),
           daysSinceLastFeedback: awaitingFirstProtocol ? 0 : daysSince(referenceDate),
@@ -341,17 +357,20 @@ export function useCoachStudentsPaged(
           warningDays: warning,
           criticalDays: critical,
           weightTrend: { deltaKg: null, direction: null, isStagnant: false },
-          clinicalSignal: accessOnly ? null : getClinicalSignal(lastCiPayloadByStudent.get(sid) ?? null),
+          clinicalSignal: muted ? null : getClinicalSignal(lastCiPayloadByStudent.get(sid) ?? null),
           insightSituacao: null,
-          awaitingReply: accessOnly ? null : awaitingByStudent.get(sid) ?? null,
+          awaitingReply: muted ? null : awaitingByStudent.get(sid) ?? null,
           accessOnly,
           manualOrder: manualOrderBy.get(sid) ?? null,
+          pausedAt: pause?.at ?? null,
+          pausedReason: pause?.reason ?? null,
         };
       });
 
       rows.sort((a, b) => {
         const order: Record<AlertLevel, number> = { critical: 0, warning: 1, ok: 2 };
-        return order[a.alertLevel] - order[b.alertLevel];
+        // Pausados por último na ordem de prioridade.
+        return Number(!!a.pausedAt) - Number(!!b.pausedAt) || order[a.alertLevel] - order[b.alertLevel];
       });
 
       return { rows };
@@ -368,8 +387,9 @@ export function useCoachStudentsPaged(
     total: allRows.length,
     critical: allRows.filter((s) => s.alertLevel === "critical").length,
     warning: allRows.filter((s) => s.alertLevel === "warning").length,
-    ok: allRows.filter((s) => s.alertLevel === "ok").length,
+    ok: allRows.filter((s) => s.alertLevel === "ok" && !s.pausedAt).length,
     awaitingReply: allRows.filter((s) => !!s.awaitingReply).length,
+    paused: allRows.filter((s) => !!s.pausedAt).length,
   };
 
   // [FIX] search + filter aplicados sobre o conjunto completo, ANTES da
@@ -380,7 +400,9 @@ export function useCoachStudentsPaged(
       filter === "all" ? true
       : filter === "awaiting_reply" ? !!s.awaitingReply
       : filter === "bad_signal" ? s.clinicalSignal === "alerta" || s.clinicalSignal === "atencao"
-      : s.alertLevel === filter;
+      : filter === "paused" ? !!s.pausedAt
+      // "Em dia" não mistura pausados (eles têm filtro próprio).
+      : s.alertLevel === filter && !(filter === "ok" && s.pausedAt);
     return matchSearch && matchFilter;
   });
   // Na caixa "aguardando minha resposta", quem espera há mais tempo vem primeiro.

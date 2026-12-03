@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import { groqChat } from "../_shared/groq.ts";
 
@@ -30,6 +31,13 @@ serve(async (req) => {
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const studentId = user.id; // sempre o próprio usuário — sem parâmetro cruzável.
+
+    // Aluno pausado pelo coach: sem recado do dia (não gasta IA).
+    if (await skipAiForPausedStudent(adminClient, studentId, user.id)) {
+      return new Response(JSON.stringify({ ok: true, message: null, cached: false, skipped: true }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     // Fuso simples: usa a data local do servidor (UTC). Suficiente pra
     // granularidade de "1x por dia" — não precisa ser exato ao segundo.

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import {
   AESTHETIC_SYSTEM_PROMPT, POSE_ORDER, POSTURE_SYSTEM_PROMPT, sexoContextLine, sexoFromAnamnesis,
@@ -125,6 +126,9 @@ serve(async (req) => {
       allowed = !!link;
     }
     if (!allowed) throw new Error("Acesso negado");
+
+    // Aluno pausado pelo coach: sem análise automática das fotos do check-in.
+    if (await skipAiForPausedStudent(adminClient, current.student_id, user.id)) return json({ ok: true, skipped: "aluno_pausado" });
 
     const payload = (current.payload as Record<string, unknown>) || {};
     const fotos = (payload.fotos as Record<string, string>) || {};

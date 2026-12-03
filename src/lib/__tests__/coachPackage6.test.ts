@@ -238,3 +238,14 @@ describe("IA de fotos — aluno homem ou mulher", () => {
     expect(AESTHETIC_SYSTEM_PROMPT).toContain("sexo informado");
   });
 });
+
+describe("aluno pausado — IA automática", () => {
+  it("pula só quando o próprio aluno dispara e ele está pausado", async () => {
+    const { skipAiForPausedStudent } = await import("../../../supabase/functions/_shared/studentPause");
+    const admin = (paused: boolean | null, error: unknown = null) => ({ rpc: async () => ({ data: paused, error }) });
+    expect(await skipAiForPausedStudent(admin(true), "s1", "s1")).toBe(true);
+    expect(await skipAiForPausedStudent(admin(true), "s1", "coach")).toBe(false); // coach clicou: gera
+    expect(await skipAiForPausedStudent(admin(false), "s1", "s1")).toBe(false);
+    expect(await skipAiForPausedStudent(admin(null, { message: "função não existe" }), "s1", "s1")).toBe(false);
+  });
+});

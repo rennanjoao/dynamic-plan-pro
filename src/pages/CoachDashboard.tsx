@@ -50,6 +50,7 @@ import { PrivacyProvider, PrivacyToggle, Private } from "@/components/coach/Priv
 import { coachSignature, useOwnCoachIdentity } from "@/hooks/useCoachIdentity";
 import { InviteDialog } from "@/components/coach/dashboard/InviteDialog";
 import { OrganizeStudentsDialog } from "@/components/coach/dashboard/OrganizeStudentsDialog";
+import { PauseStudentDialog } from "@/components/coach/dashboard/PauseStudentDialog";
 
 const SORT_STORAGE_KEY = "coach_student_sort";
 function readSort(): StudentListSort {
@@ -82,10 +83,21 @@ function CoachDashboardInner() {
     try { localStorage.setItem(SORT_STORAGE_KEY, v); } catch { /* sem armazenamento */ }
   };
   const [organizeOpen, setOrganizeOpen] = useState(false);
+
+  /** Pausa/retoma: fica no painel, fora do radar de alertas e sem análise automática de IA. */
+  const setPaused = async (st: StudentStatus, paused: boolean, reason?: string) => {
+    const { error } = await sb.rpc("set_student_paused", { p_student_id: st.id, p_paused: paused, p_reason: reason ?? null });
+    if (error) { toast.error(paused ? "Não foi possível pausar o aluno." : "Não foi possível retomar o aluno."); return; }
+    setPauseTarget(null);
+    qc.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("coach-students") });
+    qc.invalidateQueries({ queryKey: ["coach-priority-queue"] });
+    toast.success(paused ? `${st.name} pausado. Saiu do radar de alertas.` : `${st.name} voltou ao radar.`);
+  };
   const [view, setView] = useState<CoachView>("list");
   const [selectedStudent, setSelectedStudent] = useState<StudentStatus | null>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [unlinkTarget, setUnlinkTarget] = useState<StudentStatus | null>(null);
+  const [pauseTarget, setPauseTarget] = useState<StudentStatus | null>(null);
   // Ficha do aluno (abas Resumo · Check-ins · Evolução · Postura · Treinos · Protocolo · Anamnese).
   const [profileStudent, setProfileStudent] = useState<StudentStatus | null>(null);
   const [profileTab, setProfileTab] = useState<StudentProfileTab>("resumo");
@@ -426,6 +438,7 @@ function CoachDashboardInner() {
                   <SelectItem value="critical">Crítico</SelectItem>
                   <SelectItem value="warning">Atenção</SelectItem>
                   <SelectItem value="ok">Em dia</SelectItem>
+                  <SelectItem value="paused">Pausados{stats.paused ? ` (${stats.paused})` : ""}</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={sort} onValueChange={(v) => setSort(v as StudentListSort)}>
@@ -478,6 +491,7 @@ function CoachDashboardInner() {
                     onProtocol={openProtocol}
                     onUnlink={setUnlinkTarget}
                     onLatestFeedback={(st) => openFeedback(st)}
+                    onTogglePause={(st) => (st.pausedAt ? void setPaused(st, false) : setPauseTarget(st))}
                   />
                 ))}
                 {totalPages > 1 && (
@@ -567,6 +581,12 @@ function CoachDashboardInner() {
         {busyWeekOpen && (
           <BusyWeekManager open={busyWeekOpen} onOpenChange={setBusyWeekOpen} coachId={coachId} />
         )}
+        <PauseStudentDialog
+          open={!!pauseTarget}
+          onOpenChange={(o) => { if (!o) setPauseTarget(null); }}
+          studentName={pauseTarget?.name ?? "aluno"}
+          onConfirm={async (reason) => { if (pauseTarget) await setPaused(pauseTarget, true, reason); }}
+        />
         <OrganizeStudentsDialog
           open={organizeOpen}
           onOpenChange={setOrganizeOpen}
