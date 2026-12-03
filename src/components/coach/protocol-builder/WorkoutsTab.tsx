@@ -1,6 +1,7 @@
 /**
  * WorkoutsTab.tsx — aba "Treinos" do ProtocolBuilder.
  */
+import { WorkoutDurationChip } from "./WorkoutDurationChip";
 import React, { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -93,8 +94,10 @@ export function WorkoutModelsMenu({
 }
 
 export function WorkoutsTab({
-  payload, setPayload, coachId, onOpenTemplateLibrary, variant = "protocol", hideModelsMenu = false, onOpenMacros,
+  payload, setPayload, coachId, onOpenTemplateLibrary, variant = "protocol", hideModelsMenu = false, onOpenMacros, sessionLimitMin,
 }: {
+  /** Tempo máximo por treino informado pelo aluno (anamnese), para o aviso de tempo. */
+  sessionLimitMin?: number | null;
   payload: ProtocolPayload;
   setPayload: (p: ProtocolPayload) => void;
   coachId: string | null;
@@ -392,6 +395,12 @@ export function WorkoutsTab({
               <p className="px-2 text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap" data-testid={`workout-days-${day.key}`}>
                 {linkedDays.length ? linkedDays.join(" · ") : "Sem dia na semana"}
                 <InvertBadge mode={invertMode} />
+                <WorkoutDurationChip
+                  day={day as never}
+                  periodization={payload.periodization as never}
+                  cardio={(payload.cardio ?? []) as never}
+                  sessionLimitMin={sessionLimitMin}
+                />
               </p>
             </div>
             <button

@@ -84,6 +84,8 @@ import { useBusyWeekAssignments } from "@/hooks/useBusyWeek";
 import { DietTab } from "./protocol-builder/DietTab";
 import { PublishBar } from "./protocol-builder/PublishBar";
 import { StudentContextStrip } from "./protocol-builder/StudentContextStrip";
+import { useStudentContext } from "@/hooks/useStudentContext";
+import { macrosFromWeight } from "@/lib/energyBase";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { calcMealMacros, calcDayMacros, tacoGroupToKind, parseFoodQuantity, optionMacros, compareOptions, type SubstitutionSeverity } from "@/lib/macroCalc";
 import {
@@ -202,6 +204,8 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
   const [protocolId, setProtocolId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [payload, setPayload] = useState<ProtocolPayload | null>(null);
+  // Peso, altura, idade, sexo e tempo por treino do aluno (mesma consulta da faixa do topo).
+  const { data: studentCtx } = useStudentContext(studentId);
   const [isDirty, setIsDirty] = useState(false);
   // Snapshot IMUTÁVEL do protocolo como estava quando a página carregou.
   // Usado pelo comparador de mudanças (protocol_change_events) para diffar
@@ -801,6 +805,9 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
     const base = buildBasePayload({ split: setupSplit, mealsCount: setupMeals, carbCycle: setupCarbCycle });
     // Pré-preenche o objetivo com o que o aluno respondeu na Anamnese.
     if (suggestedGoal) base.macros = { ...base.macros, goal: suggestedGoal };
+    // Meta inicial pelo peso do aluno: 2 g/kg de proteína, 1 g/kg de gordura e
+    // 4 g/kg de carbo (o coach ajusta fino depois). A sugestão da IA, se pedida, manda.
+    if (studentCtx?.weightKg) base.macros = { ...base.macros, ...macrosFromWeight(studentCtx.weightKg) };
     if (aiSuggestion) {
       base.macros = {
         calories: aiSuggestion.calories,
@@ -1136,7 +1143,7 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
                 ));
               })()}
             </TabsList>
-            <TabsContent value="macros" className="mt-4"><MacrosTab payload={payload} setPayload={updatePayload} onEditWeek={goToWeekStrip} /></TabsContent>
+            <TabsContent value="macros" className="mt-4"><MacrosTab payload={payload} setPayload={updatePayload} onEditWeek={goToWeekStrip} studentCtx={studentCtx} /></TabsContent>
             <TabsContent value="guidelines" className="mt-4"><GuidelinesTab payload={payload} setPayload={updatePayload} coachId={coachId} onOpenTemplateLibrary={() => setLibraryOpen(true)} /></TabsContent>
             <TabsContent value="workouts" className="mt-4">
               {/* Treino atual ↔ Semana Corrida: o mesmo editor, um de cada vez. */}
@@ -1183,6 +1190,7 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
                   onOpenTemplateLibrary={() => setLibraryOpen(true)}
                   hideModelsMenu
                   onOpenMacros={() => handleTabChange("macros")}
+                  sessionLimitMin={studentCtx?.sessionMinutes ?? null}
                 />
               </div>
               {busyMounted && (
@@ -1198,7 +1206,7 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
                 </div>
               )}
             </TabsContent>
-            <TabsContent value="diet" className="mt-4"><DietTab payload={payload} setPayload={updatePayload} onOpenTemplateLibrary={() => setLibraryOpen(true)} /></TabsContent>
+            <TabsContent value="diet" className="mt-4"><DietTab payload={payload} setPayload={updatePayload} onOpenTemplateLibrary={() => setLibraryOpen(true)} studentCtx={studentCtx} /></TabsContent>
           </Tabs>
 
             </div>
