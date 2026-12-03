@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import {
-  AESTHETIC_SYSTEM_PROMPT, POSE_ORDER, POSTURE_SYSTEM_PROMPT,
+  AESTHETIC_SYSTEM_PROMPT, POSE_ORDER, POSTURE_SYSTEM_PROMPT, sexoContextLine, sexoFromAnamnesis,
   parseAesthetic, parsePosture, photosFingerprint, planAnalysis,
   type AestheticResult, type ExistingAnalysis, type PostureResult,
 } from "../_shared/photoAnalysisLogic.ts";
@@ -187,6 +187,18 @@ serve(async (req) => {
     let postureStatus: "gerada" | "falhou" | "nao_pedida" | "indisponivel" =
       postureSupported ? "nao_pedida" : "indisponivel";
 
+    // Anamnese mais recente: resumo (contexto da estética) e sexo informado
+    // (as duas análises leem o corpo de homem e de mulher de forma diferente).
+    const { data: anamneseRow } = await adminClient
+      .from("anamnesis")
+      .select("ai_summary, payload")
+      .eq("student_id", current.student_id)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const anamneseContexto = anamneseRow?.ai_summary ?? null;
+    const sexoLinha = sexoContextLine(sexoFromAnamnesis(anamneseRow?.payload));
+
     // ── 1) Estética (comparação com o check-in ANTERIOR) ─────────────────────
     if (plan.aesthetic) {
       const { data: prevList } = await adminClient
@@ -215,20 +227,10 @@ serve(async (req) => {
       if (!frenteUrl || !costasUrl) return json({ ok: true, skipped: "fotos_inacessiveis" });
       const useReference = !!refFrenteUrl && !!refCostasUrl;
 
-      // Contexto de objetivo/condição do aluno (resumo já usado no coach — nunca cru)
-      const { data: anamneseRow } = await adminClient
-        .from("anamnesis")
-        .select("ai_summary")
-        .eq("student_id", current.student_id)
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      const anamneseContexto = anamneseRow?.ai_summary ?? null;
-
       const content: Content = [
         {
           type: "text",
-          text: `Comparação em pares por pose (frente com frente, costas com costas).${useReference ? "" : " Sem par anterior completo (frente+costas) — analise só as fotos atuais."}${anamneseContexto ? `\n\nContexto do aluno (objetivo/condição, da anamnese): ${anamneseContexto}` : ""}`,
+          text: `${sexoLinha}\nComparação em pares por pose (frente com frente, costas com costas).${useReference ? "" : " Sem par anterior completo (frente+costas) — analise só as fotos atuais."}${anamneseContexto ? `\n\nContexto do aluno (objetivo/condição, da anamnese): ${anamneseContexto}` : ""}`,
         },
         { type: "text", text: "Frente atual:" },
         { type: "image_url", image_url: { url: frenteUrl } },
@@ -266,7 +268,7 @@ serve(async (req) => {
           lateral_esq: "Foto de LADO (lado esquerdo do corpo virado para a câmera):",
           costas: "Foto de COSTAS:",
         };
-        const content: Content = [{ type: "text", text: "Triagem visual das 4 fotos abaixo." }];
+        const content: Content = [{ type: "text", text: `${sexoLinha}\nTriagem visual das 4 fotos abaixo.` }];
         POSE_ORDER.forEach((k, i) => {
           content.push({ type: "text", text: labels[k] });
           content.push({ type: "image_url", image_url: { url: urls[i]! } });
