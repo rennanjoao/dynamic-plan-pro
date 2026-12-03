@@ -16,6 +16,72 @@ export interface LibraryEntry {
 
 let cache: Map<string, LibraryEntry> | null = null;
 let inflight: Promise<Map<string, LibraryEntry>> | null = null;
+let nameIndex: Map<string, LibraryEntry> | null = null;
+
+// ── Match por nome mais tolerante ───────────────────────────────────────────
+// Muitos protocolos têm exercícios sem gifKey (digitados à mão, gerados pela
+// IA, modelos antigos, troca de exercício na semana). Antes, o nome só achava
+// o GIF se fosse idêntico à chave ("Supino reto com halteres" ≠
+// "supino_reto_halteres") e o aluno via "Gif de execução não encontrado".
+// Agora o nome também casa com o nome de exibição, os apelidos e uma forma
+// "solta" (sem preposições, parênteses, plural e acentos), sempre exata —
+// nunca por semelhança, para não mostrar o GIF de outro exercício.
+const STOPWORDS = new Set(["com", "de", "da", "do", "das", "dos", "na", "no", "nas", "nos", "em", "a", "o", "as", "os", "e", "para", "pela", "pelo", "ao", "x", "c"]);
+const TOKEN_SYNONYMS: Record<string, string> = {
+  haltere: "halter", halteres: "halter", halter: "halter", dumbbell: "halter", dumbell: "halter",
+  maquinas: "maquina", barras: "barra", cabos: "cabo",
+};
+
+/** Forma solta do nome: tokens sem preposições/plural/parênteses, em ordem alfabética. */
+export function looseExerciseKey(name: string): string {
+  const base = toExerciseKey(String(name ?? "").replace(/\([^)]*\)/g, " ").replace(/[-/+]/g, " "));
+  const tokens = base.split("_").filter(Boolean).filter((t) => !STOPWORDS.has(t)).map((t) => {
+    if (TOKEN_SYNONYMS[t]) return TOKEN_SYNONYMS[t];
+    const singular = t.length > 4 && t.endsWith("s") ? t.slice(0, -1) : t;
+    return TOKEN_SYNONYMS[singular] ?? singular;
+  });
+  return [...new Set(tokens)].sort().join("_");
+}
+
+/** Índice nome → entrada: chave, nome de exibição, apelidos e forma solta. */
+export function buildNameIndex(entries: Iterable<LibraryEntry>): Map<string, LibraryEntry> {
+  const idx = new Map<string, LibraryEntry>();
+  const put = (k: string, e: LibraryEntry) => { if (k && !idx.has(k)) idx.set(k, e); };
+  const list = [...entries];
+  // 1º as formas exatas (chave/nome/apelido), depois as soltas — exata nunca perde para solta.
+  for (const e of list) {
+    put(e.key, e);
+    put(toExerciseKey(e.displayName), e);
+    e.aliases.forEach((a) => put(toExerciseKey(a), e));
+  }
+  for (const e of list) {
+    put("~" + looseExerciseKey(e.key.replace(/_/g, " ")), e);
+    put("~" + looseExerciseKey(e.displayName), e);
+    e.aliases.forEach((a) => put("~" + looseExerciseKey(a), e));
+  }
+  return idx;
+}
+
+/** Acha a entrada por gifKey (preferencial) ou pelo nome, com o índice tolerante. */
+export function resolveLibraryEntry(
+  lib: Map<string, LibraryEntry>,
+  index: Map<string, LibraryEntry>,
+  exerciseName?: string | null,
+  gifKey?: string | null,
+): LibraryEntry | null {
+  if (gifKey && lib.has(gifKey)) return lib.get(gifKey)!;
+  const name = String(exerciseName ?? "").trim();
+  if (!name) return null;
+  return lib.get(toExerciseKey(name))
+    ?? index.get(toExerciseKey(name))
+    ?? index.get("~" + looseExerciseKey(name))
+    ?? null;
+}
+
+function getNameIndex(lib: Map<string, LibraryEntry>): Map<string, LibraryEntry> {
+  if (!nameIndex) nameIndex = buildNameIndex(lib.values());
+  return nameIndex;
+}
 
 /**
  * Limpa o cache em memória da biblioteca. Precisa ser chamada depois de
@@ -26,6 +92,7 @@ let inflight: Promise<Map<string, LibraryEntry>> | null = null;
 export function invalidateExerciseLibraryCache(): void {
   cache = null;
   inflight = null;
+  nameIndex = null;
 }
 
 /**
@@ -100,11 +167,7 @@ export async function getExerciseGifUrl(
   gifKey?: string,
 ): Promise<string | null> {
   const lib = await loadLibrary();
-  if (gifKey) {
-    const byKey = lib.get(gifKey);
-    if (byKey) return byKey.url;
-  }
-  return lib.get(toExerciseKey(exerciseName))?.url ?? null;
+  return resolveLibraryEntry(lib, getNameIndex(lib), exerciseName, gifKey)?.url ?? null;
 }
 
 /**
@@ -157,9 +220,7 @@ export async function getLibraryEntry(
   gifKey?: string | null,
 ): Promise<LibraryEntry | null> {
   const lib = await loadLibrary();
-  if (gifKey && lib.has(gifKey)) return lib.get(gifKey)!;
-  if (!exerciseName) return null;
-  return lib.get(toExerciseKey(exerciseName)) ?? null;
+  return resolveLibraryEntry(lib, getNameIndex(lib), exerciseName, gifKey);
 }
 
 /**
