@@ -14,6 +14,8 @@ import { ProtocolPayload, WEEKDAYS } from "@/lib/protocolSchema";
 import { normalizeCarb, CARB_LABEL, CARB_COLOR, type CarbLevel } from "@/lib/weekCycle";
 import { trainingDaysFromWeek } from "@/lib/weekTraining";
 import { calcDayMacros, scaleOptionForMacroDelta, type OptionKind } from "@/lib/macroCalc";
+import type { StudentContext } from "@/lib/studentContext";
+import { EnergyBaseCard } from "./EnergyBaseCard";
 
 /**
  * MacrosTab — extraído de ProtocolBuilder.tsx sem mudança de comportamento.
@@ -26,9 +28,11 @@ import { calcDayMacros, scaleOptionForMacroDelta, type OptionKind } from "@/lib/
 const CARB_LEVELS: CarbLevel[] = ["high", "base", "off"];
 
 export function MacrosTab({
-  payload, setPayload, onEditWeek,
+  payload, setPayload, onEditWeek, studentCtx,
 }: {
   payload: ProtocolPayload;
+  /** Dados do aluno (anamnese/check-in) para a base calórica. */
+  studentCtx?: StudentContext | null;
   setPayload: (p: ProtocolPayload) => void;
   /** Leva até a faixa da semana (aba Treino): único lugar de editar treino e carbo por dia. */
   onEditWeek?: () => void;
@@ -120,6 +124,7 @@ export function MacrosTab({
   return (
     <Card className="bg-card/60 border-border p-4">
       <p className="text-xs text-muted-foreground mb-3">Base calórica e macros. Servem de referência para ciclo de carbo.</p>
+      <div className="mb-3"><EnergyBaseCard ctx={studentCtx} payload={payload} setPayload={setPayload} /></div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
         <div><Label className="text-xs">Calorias <span className="text-[11px] text-muted-foreground">(auto)</span></Label><Input type="number" value={m.calories} onChange={(e) => upd("calories", Number(e.target.value) || 0)} className="mt-1 h-9 text-sm" /></div>
         <div><Label className="text-xs">Proteína (g)</Label><Input type="number" value={m.protein} onChange={(e) => upd("protein", Number(e.target.value) || 0)} className="mt-1 h-9 text-sm" /></div>

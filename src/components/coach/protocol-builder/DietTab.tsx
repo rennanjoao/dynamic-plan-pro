@@ -49,6 +49,8 @@ import { isDefaultOptionTitle, mealFoodsPreview, visibleOptionIndexes } from "@/
 import { householdApprox } from "@/lib/householdMeasures";
 import { TACO_FOODS } from "@/data/tacoFoods";
 import { ENRICHED_FOODS } from "@/data/enrichedFoods";
+import type { StudentContext } from "@/lib/studentContext";
+import { EnergyBaseCard } from "./EnergyBaseCard";
 
 const FOOD_CATALOG = [...ENRICHED_FOODS, ...TACO_FOODS];
 const CUT_VARIANT_PAIRS = [
@@ -98,7 +100,7 @@ function SortableMealCard({
   );
 }
 
-export function DietTab({ payload, setPayload, onOpenTemplateLibrary }: { payload: ProtocolPayload; setPayload: (p: ProtocolPayload) => void; onOpenTemplateLibrary?: () => void }) {
+export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx }: { payload: ProtocolPayload; setPayload: (p: ProtocolPayload) => void; onOpenTemplateLibrary?: () => void; studentCtx?: StudentContext | null }) {
   const [coachId, setCoachId] = useState<string | null>(null);
   useEffect(() => { supabase.auth.getSession().then(({ data }) => { setCoachId(data.session?.user?.id ?? null); }); }, []);
 
@@ -374,6 +376,8 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary }: { payloa
 
   return (
     <div className="space-y-3">
+      {/* Base calórica do aluno (basal, gasto e 2/1/4 g/kg): fora da barra fixa para não ocupar a tela. */}
+      <EnergyBaseCard ctx={studentCtx} payload={payload} setPayload={setPayload} compact />
       {/* Fica abaixo do cabeçalho fixo da tela de edição (--coach-header-h, definido no CoachDashboard).
           z-40: acima da refeição em edição (z-30) e abaixo de menus e diálogos (z-50) —
           antes era z-60 e cobria o topo da biblioteca e dos menus abertos daqui. */}
