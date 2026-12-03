@@ -15,7 +15,7 @@ import {
   type MuscleGroup,
 } from "@/lib/muscleGroupClassifier";
 import { toExerciseKey } from "@/lib/workoutTypes";
-import { X, Maximize2 } from "lucide-react";
+import { X, Maximize2, ImageOff } from "lucide-react";
 import { useExerciseGif } from "@/hooks/useExerciseGif";
 import { ExerciseGifDialog } from "@/components/shared/ExerciseGifDialog";
 
@@ -180,6 +180,18 @@ export function ExercisePickerInput({
           <span className="absolute inset-0 hidden group-hover:flex items-center justify-center bg-black/50">
             <Maximize2 className="w-3.5 h-3.5 text-white" />
           </span>
+        </button>
+      )}
+      {!gifUrl && value.trim().length >= 3 && (
+        <button
+          type="button"
+          onClick={() => { inputRef.current?.focus(); setOpen(true); }}
+          className="w-9 h-9 rounded shrink-0 border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center"
+          title="Sem GIF: o aluno não vê a execução. Escolha o exercício na lista da biblioteca para vincular o GIF."
+          aria-label="Exercício sem GIF: escolher na biblioteca"
+          data-testid="exercise-no-gif"
+        >
+          <ImageOff className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
       {beforeName}
