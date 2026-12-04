@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ExercisePickerInput } from "@/components/coach/ExercisePickerInput";
+import { ExerciseNoteInput } from "./ExerciseNoteInput";
+import { findSavedNote, useExerciseNotes } from "@/hooks/useExerciseNotes";
 import { ExerciseSubstitutesPopover } from "@/components/coach/ExerciseSubstitutesPopover";
 import { CoachExerciseLibraryDialog, type LibraryPickItem } from "@/components/coach/CoachExerciseLibraryDialog";
 import { MobilityTemplateBar } from "@/components/coach/MobilityTemplateBar";
@@ -126,6 +128,13 @@ export function WorkoutsTab({
 
   const confirm = useConfirm();
   const updDay = (idx: number, patch: Partial<ProtocolPayload["workouts"][number]>) => { const n = [...payload.workouts]; n[idx] = { ...n[idx], ...patch }; setPayload({ ...payload, workouts: n }); };
+  // Observação padrão por exercício: ao escolher o exercício na biblioteca, a obs salva vem junto.
+  const { data: savedNotes } = useExerciseNotes(coachId ?? null);
+  const withSavedNote = (ex: { notes?: string }, patch: { name?: string; gifKey?: string }) => {
+    if (!patch.gifKey || String(ex.notes ?? "").trim()) return patch;
+    const note = findSavedNote(savedNotes, patch);
+    return note ? { ...patch, notes: note } : patch;
+  };
   const updEx = (di: number, ei: number, patch: any) => { const n = [...payload.workouts]; const exs = [...n[di].exercises]; exs[ei] = { ...exs[ei], ...patch }; n[di] = { ...n[di], exercises: exs }; setPayload({ ...payload, workouts: n }); };
   const removeExerciseAt = (di: number, ei: number) => {
     const nextExercises = payload.workouts[di].exercises.filter((_, i) => i !== ei);
@@ -152,6 +161,7 @@ export function WorkoutsTab({
       ...makeEmptyExercise(),
       name: item.displayName,
       gifKey: item.key,
+      notes: findSavedNote(savedNotes, { name: item.displayName, gifKey: item.key }) ?? "",
     }));
     const nextExercises = buildExercisesWithLibraryAdditions(payload.workouts[di].exercises as any, additions);
     setPayload(applyDayExercisesChange(payload, di, nextExercises));
@@ -471,7 +481,11 @@ export function WorkoutsTab({
                       coachId={coachId}
                       currentMobility={mobilityList.map(({ ex }) => ex)}
                       onApply={(exercises) => {
-                        const additions = exercises.map((exercise) => exercise.__id ? exercise : { ...exercise, __id: makeEmptyExercise().__id });
+                        const additions = exercises.map((exercise) => {
+                          const withId = exercise.__id ? exercise : { ...exercise, __id: makeEmptyExercise().__id };
+                          const note = !String(withId.notes ?? "").trim() ? findSavedNote(savedNotes, withId as never) : null;
+                          return note ? { ...withId, notes: note } : withId;
+                        });
                         setPayload(applyDayExercisesChange(payload, di, [...day.exercises, ...additions]));
                         setMobOpen((s) => ({ ...s, [di]: true }));
                       }}
@@ -485,7 +499,7 @@ export function WorkoutsTab({
                       <ExercisePickerInput
                         value={ex.name}
                         gifKey={(ex as any).gifKey}
-                        onChange={(patch) => updEx(di, ei, patch)}
+                        onChange={(patch) => updEx(di, ei, withSavedNote(ex, patch))}
                         placeholder="Ex: Mobilidade de quadril"
                       />
                     </div>
@@ -493,7 +507,13 @@ export function WorkoutsTab({
                       <Input value={ex.sets ?? ""} onChange={(e) => updEx(di, ei, { sets: e.target.value })} placeholder="Ex: 2" className="h-8 text-base md:text-sm" aria-label="Séries" /></label>
                     <label className="block"><span className="md:hidden block text-[11px] uppercase text-muted-foreground mb-0.5">Tempo/Reps</span>
                       <Input value={ex.reps ?? ""} onChange={(e) => updEx(di, ei, { reps: e.target.value })} placeholder="Ex: 30s" className="h-8 text-base md:text-sm" aria-label="Tempo ou repetições" /></label>
-                    <Input value={ex.notes ?? ""} onChange={(e) => updEx(di, ei, { notes: e.target.value })} placeholder="Obs" className="h-8 text-base md:text-sm col-span-2 md:col-span-1" />
+                    <ExerciseNoteInput
+                      coachId={coachId ?? null}
+                      exercise={{ name: ex.name, gifKey: (ex as { gifKey?: string }).gifKey }}
+                      value={ex.notes ?? ""}
+                      onChange={(v) => updEx(di, ei, { notes: v })}
+                      className="col-span-2 md:col-span-1"
+                    />
                     <div className="flex items-center gap-0.5 justify-self-end col-span-2 md:col-span-1">
                       {isLegacyMobilityExercise(ex) && (
                         <button
@@ -576,7 +596,7 @@ export function WorkoutsTab({
                     <ExercisePickerInput
                       value={ex.name}
                       gifKey={(ex as any).gifKey}
-                      onChange={(patch) => updEx(di, ei, patch)}
+                      onChange={(patch) => updEx(di, ei, withSavedNote(ex, patch))}
                       placeholder="Ex: Supino reto"
                       coachId={coachId}
                       onPrescriptionRestore={periodOn ? undefined : (rx) => {
@@ -632,7 +652,12 @@ export function WorkoutsTab({
                 </div>
 
                 <div className={cn("col-span-3 md:col-span-1 min-w-0", !showObs && "hidden md:block")}>
-                  <Input value={ex.notes} onChange={(e) => updEx(di, ei, { notes: e.target.value })} placeholder="Obs" className="h-8 text-base md:text-sm min-w-0" aria-label="Observação" />
+                  <ExerciseNoteInput
+                    coachId={coachId ?? null}
+                    exercise={{ name: ex.name, gifKey: (ex as { gifKey?: string }).gifKey }}
+                    value={ex.notes ?? ""}
+                    onChange={(v) => updEx(di, ei, { notes: v })}
+                  />
                 </div>
                 {!showObs && (
                   <button
