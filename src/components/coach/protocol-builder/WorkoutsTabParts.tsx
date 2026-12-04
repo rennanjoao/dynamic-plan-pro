@@ -10,6 +10,7 @@
  *    dia da semana (inclusive descanso) ou sem vínculo.
  *  - O botão "Modelos" agora é o ModelsMenu (mesmo botão em todas as abas).
  */
+import { RX_PRESETS, parseRxInput, type RxPatch } from "@/lib/rxPresets";
 import { useRef, useState } from "react";
 import {
   Activity, ArrowDown, ArrowUp, ArrowUpDown, Copy, MoreHorizontal, Plus,
@@ -302,9 +303,10 @@ export function RxInput({
   mixed,
   weekHint,
   onChange,
+  onPatch,
 }: {
   field: keyof typeof RX_LABEL;
-  /** Periodização ligada: valores das semanas 1→4 ("4 · 4 · 3 · 3"), mostrados no rótulo do celular e na dica. */
+  /** Periodização ligada: valores das semanas 1→4, só na dica (não polui a tela). */
   weekHint?: string;
   value: string;
   placeholder: string;
@@ -313,29 +315,66 @@ export function RxInput({
   /** Periodização ligada e a exceção muda de semana para semana. */
   mixed?: boolean;
   onChange: (v: string) => void;
+  /** Grava vários campos de uma vez (atalho "4×10-12" ou leitura de "4x10-12" digitado). */
+  onPatch?: (patch: RxPatch) => void;
 }) {
+  const [focused, setFocused] = useState(false);
+  const presets = RX_PRESETS[field];
+  const apply = (patch: RxPatch) => (onPatch ? onPatch(patch) : patch[field] !== undefined && onChange(patch[field]!));
+
   return (
-    <label className="block min-w-0">
-      <span className="md:hidden block text-[11px] uppercase tracking-wide text-muted-foreground mb-0.5 truncate">
-        {RX_LABEL[field]}
-        {weekHint ? <span className="normal-case tracking-normal text-primary/90"> · {weekHint}</span> : null}
-      </span>
+    <label className="relative block min-w-0">
+      <span className="md:hidden block text-[11px] uppercase tracking-wide text-muted-foreground mb-0.5">{RX_LABEL[field]}</span>
       <Input
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          setFocused(false);
+          // Traduz o que foi digitado: "4x10-12" → séries + reps, "60" → "60s", "10 a 12" → "10-12".
+          const parsed = parseRxInput(field, e.target.value);
+          if (parsed) apply(parsed);
+        }}
         placeholder={mixed ? "varia" : placeholder}
         aria-label={RX_LABEL[field]}
         title={
           exception || mixed
             ? "Exceção deste exercício (vale nas semanas da periodização). Apague para voltar ao valor da semana."
             : weekHint
-              ? `Segue a semana: ${weekHint} (semanas 1 → 4). Digite para criar uma exceção só neste exercício.`
+              ? `Vazio: segue a periodização (semanas 1 → 4: ${weekHint}). Digite para valer só neste exercício.`
               : undefined
         }
         className={cn("h-8 text-base md:text-sm", (exception || mixed) && "border-primary/70 bg-primary/5")}
         data-testid={`rx-${field}`}
         data-exception={exception || mixed ? "true" : undefined}
       />
+      {focused && presets.length > 0 && (
+        <div
+          className={cn(
+            "absolute top-full z-30 mt-1 flex w-max max-w-[260px] flex-wrap gap-1 rounded-md border border-border bg-popover p-1.5 shadow-lg animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none",
+            // Campos da direita abrem a lista para a esquerda (no celular não sai da tela).
+            field === "cadence" || field === "rest" ? "right-0" : "left-0",
+          )}
+          role="listbox"
+          aria-label={`Atalhos de ${RX_LABEL[field].toLowerCase()}`}
+          data-testid={`rx-presets-${field}`}
+        >
+          {presets.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              role="option"
+              aria-selected={false}
+              tabIndex={-1}
+              // mousedown: aplica antes do blur fechar a lista.
+              onMouseDown={(e) => { e.preventDefault(); apply(p.patch); setFocused(false); }}
+              className="rounded-full border border-border/70 px-2 py-0.5 text-xs text-foreground/85 hover:border-primary/60 hover:text-primary tabular-nums"
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
     </label>
   );
 }

@@ -29,6 +29,7 @@ import { WorkoutTemplateQuickPicker } from "@/components/coach/WorkoutTemplateQu
 import { makeInvertSetting, type InvertMode } from "@/lib/workoutInversion";
 import { PeriodizationTemplateQuickPicker } from "@/components/coach/PeriodizationTemplateQuickPicker";
 import { RX_FIELDS, exceptionValue, setExceptionAllWeeks, type RxField } from "@/lib/prescriptionResolve";
+import { RX_EXAMPLE } from "@/lib/rxPresets";
 import { CardioSection, ExerciseMenu, InvertBadge, RxInput, WeekStripEditor, WorkoutMenu } from "./WorkoutsTabParts";
 import { ModelsMenu } from "./ModelsMenu";
 
@@ -321,23 +322,29 @@ export function WorkoutsTab({
   /** Valor e marca de cada campo de prescrição (regra única: src/lib/prescriptionResolve.ts). */
   const rxView = (day: ProtocolPayload["workouts"][number], ex: { __id?: string } & Partial<Record<RxField, string>>, ei: number, field: RxField) => {
     if (!periodOn) {
-      return {
-        value: ex[field] ?? "",
-        placeholder: ({ sets: "Ex: 4", reps: "Ex: 8-12", cadence: "Ex: 3010", rest: "Ex: 60s" } as const)[field],
-        exception: false,
-        mixed: false,
-      };
+      return { value: ex[field] ?? "", placeholder: RX_EXAMPLE[field], exception: false, mixed: false, weekHint: "" };
     }
     const exc = exceptionValue(payload.periodization as never, day.key, ei, ex.__id, field);
-    // Antes: "S1 4" num campo estreito virava "S14". Agora o campo diz só "da semana"
-    // e os valores das semanas 1→4 aparecem na linha de cabeçalho (e no rótulo, no celular).
+    // Antes: "S1 4" num campo estreito virava "S14". Agora o campo mostra só um exemplo
+    // limpo ("4", "10-12", "2120", "60s"); vazio segue a periodização (valores na dica).
     return {
       value: exc.value,
-      placeholder: "da semana",
+      placeholder: RX_EXAMPLE[field],
       exception: !!exc.value,
       mixed: exc.mixed,
       weekHint: weekSeq(field),
     };
+  };
+  /** Vários campos de uma vez (atalho "4×10-12" ou "4x10-12" digitado). */
+  const setRxMany = (di: number, ei: number, patch: Partial<Record<RxField, string>>) => {
+    if (!periodOn) { updEx(di, ei, patch); return; }
+    const day = payload.workouts[di];
+    const ex = day.exercises[ei] as { __id?: string };
+    let per = payload.periodization as never;
+    for (const [field, value] of Object.entries(patch)) {
+      per = setExceptionAllWeeks(per, day.key, ei, ex.__id, field as RxField, value ?? "") as never;
+    }
+    setPayload({ ...payload, periodization: per });
   };
   const setRx = (di: number, ei: number, field: RxField, value: string) => {
     if (!periodOn) { updEx(di, ei, { [field]: value }); return; }
@@ -379,9 +386,8 @@ export function WorkoutsTab({
 
       {periodOn && payload.workouts.length > 0 && (
         <p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-[11px] text-foreground/80" data-testid="periodization-rule-note">
-          Periodização ligada: séries, reps, cadência e descanso seguem a semana (campo "da semana"; os valores de cada
-          semana aparecem na linha "Semanas 1 → 4"). Digitar num exercício cria uma exceção só para ele, nas 4 semanas
-          (campo com borda dourada).
+          Periodização ligada: campo vazio segue a semana da periodização. Digitar num exercício vale só para ele, nas 4
+          semanas (borda dourada).
         </p>
       )}
 
@@ -532,19 +538,6 @@ export function WorkoutsTab({
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Descanso</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Obs</span>
                 <span className="w-8"></span>
-                {periodOn && (
-                  <>
-                    <span className="w-5"></span>
-                    <span className="text-[10px] text-muted-foreground" data-testid="week-values-row">Semanas 1 → 4</span>
-                    {RX_FIELDS.map((f) => (
-                      <span key={f} className="text-[10px] text-primary/90 font-medium truncate tabular-nums" title={weekSeq(f)}>
-                        {weekSeq(f) || "—"}
-                      </span>
-                    ))}
-                    <span></span>
-                    <span className="w-8"></span>
-                  </>
-                )}
               </div>
             )}
 
@@ -592,7 +585,6 @@ export function WorkoutsTab({
                         for (const k of RX_FIELDS) if (!String(ex[k] ?? "").trim() && rx[k]) patch[k] = String(rx[k]);
                         if (Object.keys(patch).length) updEx(di, ei, patch);
                       }}
-                      onQuickPreset={periodOn || !(String(ex.name ?? "").trim()) || ex.sets || ex.reps ? undefined : (preset) => updEx(di, ei, preset)}
                       beforeName={
                         <ExerciseSubstitutesPopover
                           coachId={coachId}
@@ -620,8 +612,7 @@ export function WorkoutsTab({
                   />
                 </div>
 
-                {/* Com periodização, no celular os campos vão em 2 colunas: cabe "da semana" e os valores das semanas no rótulo. */}
-                <div className={cn("col-span-3 md:col-span-4 grid gap-1.5 md:contents", periodOn ? "grid-cols-2" : "grid-cols-4")}>
+                <div className="col-span-3 md:col-span-4 grid grid-cols-4 gap-1.5 md:contents">
                   {RX_FIELDS.map((field) => {
                     const v = rxView(day, ex, ei, field);
                     return (
@@ -632,8 +623,9 @@ export function WorkoutsTab({
                         placeholder={v.placeholder}
                         exception={v.exception}
                         mixed={v.mixed}
-                        weekHint={"weekHint" in v ? v.weekHint : undefined}
+                        weekHint={v.weekHint}
                         onChange={(val) => setRx(di, ei, field, val)}
+                        onPatch={(patch) => setRxMany(di, ei, patch)}
                       />
                     );
                   })}

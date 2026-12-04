@@ -60,7 +60,7 @@ describe("WorkoutsTab — duplicar treino e limpeza de redundâncias", () => {
   it("o aviso de periodização aparece UMA vez e explica a regra da semana", () => {
     setup();
     expect(screen.getAllByTestId("periodization-rule-note")).toHaveLength(1);
-    expect(screen.getByTestId("periodization-rule-note").textContent).toMatch(/seguem a semana/);
+    expect(screen.getByTestId("periodization-rule-note").textContent).toMatch(/segue a semana/);
   });
 
   it("aeróbicos num lugar só, com vínculo a treino ou a qualquer dia (inclusive descanso)", () => {
@@ -106,20 +106,18 @@ describe("WorkoutsTab — duplicar treino e limpeza de redundâncias", () => {
 });
 
 describe("WorkoutsTab — periodização ligada: a semana manda, exceção marcada", () => {
-  it("campos vazios dizem 'da semana' e os valores das semanas ficam na linha própria; digitar grava exceção nas 4 semanas", async () => {
+  it("campos vazios mostram só um exemplo limpo; digitar grava exceção nas 4 semanas", async () => {
     const p = payloadWith();
     p.workouts[0].exercises[0] = { ...p.workouts[0].exercises[0], sets: "", reps: "" };
     const setPayload = setup(p);
     const card = screen.getByTestId("workout-card-A");
     const reps = within(card).getAllByTestId("rx-reps")[0] as HTMLInputElement;
     expect(reps.value).toBe("");
-    // Antes era "S1 5–8", que no campo estreito parecia "S15–8".
-    expect(reps.placeholder).toBe("da semana");
-    expect(reps.title).toMatch(/Segue a semana: 5–8/);
-    const row = within(card).getByTestId("week-values-row").parentElement!;
-    expect(row.textContent).toContain("Semanas 1 → 4");
-    expect(row.textContent).toMatch(/5–8/);
-    expect(row.textContent).not.toMatch(/S1/);
+    // Antes era "S1 5–8", que no campo estreito parecia "S15–8". Agora só um exemplo limpo;
+    // os valores das semanas ficam na dica.
+    expect(reps.placeholder).toBe("10-12");
+    expect(reps.title).toMatch(/segue a periodização \(semanas 1 → 4: 5–8/);
+    expect(within(card).queryByText(/S1/)).toBeNull();
     expect(reps.dataset.exception).toBeUndefined();
     await userEvent.type(reps, "6");
     const next = setPayload.mock.calls.at(-1)![0];
@@ -178,3 +176,31 @@ describe("WorkoutsTab — inverter a ordem e modo Semana Corrida", () => {
     expect(screen.getByTestId("workout-menu-A")).toBeTruthy();
   });
 });
+
+describe("WorkoutsTab — atalhos e leitura do que o coach digita", () => {
+  it("foco em Séries mostra os atalhos; 4×10-12 preenche séries e reps", async () => {
+    const p = payloadWith();
+    p.periodization.enabled = false;
+    p.workouts[0].exercises[0] = { ...p.workouts[0].exercises[0], sets: "", reps: "" };
+    const setPayload = setup(p);
+    const card = screen.getByTestId("workout-card-A");
+    const sets = within(card).getAllByTestId("rx-sets")[0] as HTMLInputElement;
+    expect(sets.placeholder).toBe("4");
+    expect(within(card).queryByTestId("rx-presets-sets")).toBeNull(); // tela limpa sem foco
+    await userEvent.click(sets);
+    const list = within(card).getByTestId("rx-presets-sets");
+    await userEvent.click(within(list).getByText("4×10-12"));
+    expect(setPayload.mock.calls.at(-1)![0].workouts[0].exercises[0]).toMatchObject({ sets: "4", reps: "10-12" });
+  });
+
+  it("descanso: atalhos 60s/50s/35s", async () => {
+    const p = payloadWith();
+    p.periodization.enabled = false;
+    const setPayload = setup(p);
+    const card = screen.getByTestId("workout-card-A");
+    await userEvent.click(within(card).getAllByTestId("rx-rest")[0]);
+    await userEvent.click(within(within(card).getByTestId("rx-presets-rest")).getByText("35s"));
+    expect(setPayload.mock.calls.at(-1)![0].workouts[0].exercises[0].rest).toBe("35s");
+  });
+});
+
