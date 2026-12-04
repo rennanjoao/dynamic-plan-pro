@@ -29,6 +29,7 @@ import { WorkoutTemplateQuickPicker } from "@/components/coach/WorkoutTemplateQu
 import { makeInvertSetting, type InvertMode } from "@/lib/workoutInversion";
 import { PeriodizationTemplateQuickPicker } from "@/components/coach/PeriodizationTemplateQuickPicker";
 import { RX_FIELDS, exceptionValue, setExceptionAllWeeks, type RxField } from "@/lib/prescriptionResolve";
+import { RX_EXAMPLE } from "@/lib/rxPresets";
 import { CardioSection, ExerciseMenu, InvertBadge, RxInput, WeekStripEditor, WorkoutMenu } from "./WorkoutsTabParts";
 import { ModelsMenu } from "./ModelsMenu";
 
@@ -310,25 +311,40 @@ export function WorkoutsTab({
   /** "4 a 5 séries" → "4–5": cabe no campo estreito (o valor inteiro está na periodização). */
   const compactWeekValue = (v: string) =>
     String(v ?? "").replace(/\s*(séries|série|reps|rep|repetições)\b/gi, "").replace(/\s+a\s+/gi, "–").trim();
-  const w1 = payload.periodization?.weeks?.[0];
+  const perWeeks = payload.periodization?.weeks ?? [];
+  /** Valores das semanas para um campo: "4 · 4 · 3 · 3", ou só "4" quando todas são iguais. */
+  const weekSeq = (field: RxField) => {
+    const vals = perWeeks.map((w) => compactWeekValue((w as Record<string, string>)?.[field] ?? "") || "–");
+    if (!vals.length) return "";
+    return vals.every((v) => v === vals[0]) ? vals[0] : vals.join(" · ");
+  };
 
   /** Valor e marca de cada campo de prescrição (regra única: src/lib/prescriptionResolve.ts). */
   const rxView = (day: ProtocolPayload["workouts"][number], ex: { __id?: string } & Partial<Record<RxField, string>>, ei: number, field: RxField) => {
     if (!periodOn) {
-      return {
-        value: ex[field] ?? "",
-        placeholder: ({ sets: "Ex: 4", reps: "Ex: 8-12", cadence: "Ex: 3010", rest: "Ex: 60s" } as const)[field],
-        exception: false,
-        mixed: false,
-      };
+      return { value: ex[field] ?? "", placeholder: RX_EXAMPLE[field], exception: false, mixed: false, weekHint: "" };
     }
     const exc = exceptionValue(payload.periodization as never, day.key, ei, ex.__id, field);
+    // Antes: "S1 4" num campo estreito virava "S14". Agora o campo mostra só um exemplo
+    // limpo ("4", "10-12", "2120", "60s"); vazio segue a periodização (valores na dica).
     return {
       value: exc.value,
-      placeholder: w1?.[field] ? `S1 ${compactWeekValue(w1[field])}` : "pela semana",
+      placeholder: RX_EXAMPLE[field],
       exception: !!exc.value,
       mixed: exc.mixed,
+      weekHint: weekSeq(field),
     };
+  };
+  /** Vários campos de uma vez (atalho "4×10-12" ou "4x10-12" digitado). */
+  const setRxMany = (di: number, ei: number, patch: Partial<Record<RxField, string>>) => {
+    if (!periodOn) { updEx(di, ei, patch); return; }
+    const day = payload.workouts[di];
+    const ex = day.exercises[ei] as { __id?: string };
+    let per = payload.periodization as never;
+    for (const [field, value] of Object.entries(patch)) {
+      per = setExceptionAllWeeks(per, day.key, ei, ex.__id, field as RxField, value ?? "") as never;
+    }
+    setPayload({ ...payload, periodization: per });
   };
   const setRx = (di: number, ei: number, field: RxField, value: string) => {
     if (!periodOn) { updEx(di, ei, { [field]: value }); return; }
@@ -370,8 +386,8 @@ export function WorkoutsTab({
 
       {periodOn && payload.workouts.length > 0 && (
         <p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-[11px] text-foreground/80" data-testid="periodization-rule-note">
-          Periodização ligada: séries, reps, cadência e descanso seguem a semana (em cinza). Digitar num exercício cria uma
-          exceção só para ele, nas 4 semanas (campo com borda dourada).
+          Periodização ligada: campo vazio segue a semana da periodização. Digitar num exercício vale só para ele, nas 4
+          semanas (borda dourada).
         </p>
       )}
 
@@ -569,7 +585,6 @@ export function WorkoutsTab({
                         for (const k of RX_FIELDS) if (!String(ex[k] ?? "").trim() && rx[k]) patch[k] = String(rx[k]);
                         if (Object.keys(patch).length) updEx(di, ei, patch);
                       }}
-                      onQuickPreset={periodOn || !(String(ex.name ?? "").trim()) || ex.sets || ex.reps ? undefined : (preset) => updEx(di, ei, preset)}
                       beforeName={
                         <ExerciseSubstitutesPopover
                           coachId={coachId}
@@ -608,7 +623,9 @@ export function WorkoutsTab({
                         placeholder={v.placeholder}
                         exception={v.exception}
                         mixed={v.mixed}
+                        weekHint={v.weekHint}
                         onChange={(val) => setRx(di, ei, field, val)}
+                        onPatch={(patch) => setRxMany(di, ei, patch)}
                       />
                     );
                   })}
