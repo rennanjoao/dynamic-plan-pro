@@ -27,6 +27,10 @@ import {
   isAssignmentOutdated, type BusyKind, type BusyWeekPayload,
 } from "@/lib/busyWeek";
 import { BusyWeekManager } from "./BusyWeekManager";
+import {
+  clearBusyDraft, fetchRemoteBusyDraft, newestBusyDraft, readLocalBusyDraft, saveRemoteBusyDraft, writeLocalBusyDraft,
+  type BusyWeekDraft,
+} from "@/lib/busyWeekDraft";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "");
 const firstName = (n: string) => (n || "").trim().split(/\s+/)[0] || "a aluna";
@@ -45,6 +49,8 @@ export interface BusyWeekInlineHandle {
   hasUnsaved: () => boolean;
   /** Salva a Semana Corrida pendente (usado pelo Salvar/Publicar do protocolo). true = ok ou nada a salvar. */
   saveIfDirty: () => Promise<boolean>;
+  /** Guarda o rascunho na hora (aparelho + banco), ao sair do construtor. */
+  flushDraft: () => Promise<void>;
 }
 
 export const BusyWeekInlineEditor = forwardRef<BusyWeekInlineHandle, {
@@ -98,11 +104,70 @@ export const BusyWeekInlineEditor = forwardRef<BusyWeekInlineHandle, {
   const currentPayload = draft ? editorToBusyPayload(draft.editor, draft.base ?? emptyBusyPayload(draft.kind)) : null;
   const dirty = !!draft && (!draft.base || JSON.stringify(currentPayload) !== JSON.stringify(draft.base));
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+
+  // ── Rascunho (aparelho + banco) ─────────────────────────────────────────────
+  // Antes a Semana Corrida só vivia na memória da tela e se perdia ao sair.
+  const restoredRef = useRef(false);
+  const buildDraft = (): BusyWeekDraft | null => (draft && currentPayload ? {
+    planId: draft.planId, planName: draft.planName, kind: draft.kind, payload: currentPayload,
+    planSyncedAt: draft.planSyncedAt ?? null, baseUpdatedAt: active?.updated_at ?? null, savedAt: Date.now(),
+  } : null);
+  const latestDraftRef = useRef<BusyWeekDraft | null>(null);
+  latestDraftRef.current = dirty ? buildDraft() : null;
+
+  // Abre o rascunho guardado (o mais novo entre aparelho e banco), uma vez.
+  useEffect(() => {
+    if (restoredRef.current || !coachId || isLoading || loadingAssign) return;
+    restoredRef.current = true;
+    const local = readLocalBusyDraft(coachId, studentId);
+    const apply = (d: BusyWeekDraft | null, announce: boolean) => {
+      if (!d) return;
+      // Se a Semana Corrida salva é mais nova que o rascunho, o salvo manda.
+      if (active?.updated_at && d.baseUpdatedAt !== active.updated_at && new Date(active.updated_at).getTime() > d.savedAt) return;
+      if (active && JSON.stringify(d.payload) === JSON.stringify(active.payload)) return;
+      loadedFrom.current = active ? `${active.id}|${active.updated_at}` : "draft";
+      setDraft({
+        planId: d.planId, planName: d.planName || "Semana Corrida", kind: d.kind,
+        base: active?.payload ?? null, editor: busyToEditorPayload(d.payload, emptyEditor), planSyncedAt: d.planSyncedAt ?? null,
+      });
+      if (announce) toast.info("Rascunho da Semana Corrida restaurado. Salve para liberar ao aluno.");
+    };
+    apply(local, true);
+    void fetchRemoteBusyDraft(coachId, studentId).then((remote) => {
+      const best = newestBusyDraft(local, remote);
+      if (best && best !== local) apply(best, !local);
+    });
+  }, [coachId, studentId, isLoading, loadingAssign, active, emptyEditor]);
+
+  // Grava o rascunho a cada alteração (aparelho na hora; banco com 1,2 s de folga).
+  useEffect(() => {
+    if (!restoredRef.current || !coachId) return;
+    const d = latestDraftRef.current;
+    if (!d) return;
+    writeLocalBusyDraft(coachId, studentId, d);
+    const t = setTimeout(() => { void saveRemoteBusyDraft(coachId, studentId, d); }, 1200);
+    return () => clearTimeout(t);
+  }, [coachId, studentId, JSON.stringify(currentPayload), draft?.planName, draft?.kind, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const flushDraft = async () => {
+    const d = latestDraftRef.current;
+    if (!coachId || !d) return;
+    writeLocalBusyDraft(coachId, studentId, d);
+    await saveRemoteBusyDraft(coachId, studentId, d);
+  };
+  // Saiu da tela com alteração pendente: guarda no aparelho na hora.
+  useEffect(() => () => {
+    const d = latestDraftRef.current;
+    if (coachId && d) { writeLocalBusyDraft(coachId, studentId, d); void saveRemoteBusyDraft(coachId, studentId, d); }
+  }, [coachId, studentId]);
   // Ref sempre com a versão mais nova de save (o pai chama no Salvar/Publicar).
   const saveRef = useRef<() => Promise<boolean>>(async () => true);
+  const flushRef = useRef(flushDraft);
+  flushRef.current = flushDraft;
   useImperativeHandle(ref, () => ({
     hasUnsaved: () => dirty,
     saveIfDirty: () => (dirty ? saveRef.current() : Promise.resolve(true)),
+    flushDraft: () => flushRef.current(),
   }), [dirty]);
 
   const start = (payload: BusyWeekPayload, opts: { planId: string | null; planName: string; kind: BusyKind; planSyncedAt?: string | null }) => {
@@ -128,6 +193,8 @@ export const BusyWeekInlineEditor = forwardRef<BusyWeekInlineHandle, {
         ...(draft.base ? {} : { planSyncedAt: draft.planSyncedAt ?? null }),
       });
       toast.success(draft.base ? `Semana Corrida de ${who} salva.` : `Semana Corrida liberada para ${who}. Ela escolhe quando usar.`);
+      latestDraftRef.current = null;
+      if (coachId) void clearBusyDraft(coachId, studentId);
       return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Erro ao salvar a Semana Corrida.");
@@ -139,6 +206,8 @@ export const BusyWeekInlineEditor = forwardRef<BusyWeekInlineHandle, {
 
   const discard = () => {
     if (!draft) return;
+    latestDraftRef.current = null;
+    if (coachId) void clearBusyDraft(coachId, studentId);
     if (!draft.base) { setDraft(null); loadedFrom.current = null; return; }
     setDraft({ ...draft, editor: busyToEditorPayload(draft.base, emptyEditor) });
   };

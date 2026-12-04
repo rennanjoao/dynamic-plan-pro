@@ -605,13 +605,10 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
   // rascunho pendente na hora e pergunta antes de largar a Semana corrida.
   const leaveGuard = async (): Promise<boolean> => {
     if (busyDirty) {
-      const ok = await confirm({
-        title: "Semana corrida não salva",
-        description: "As alterações da Semana corrida deste aluno ainda não foram salvas e serão perdidas. Sair mesmo assim?",
-        confirmLabel: "Sair sem salvar",
-        destructive: true,
-      });
-      if (!ok) { setActiveTab("workouts"); setWorkoutsView("busy"); return false; }
+      // Antes: "Sair sem salvar" perdia tudo. Agora a Semana corrida vira rascunho
+      // (aparelho + banco) e volta aberta na próxima vez; só o Salvar libera ao aluno.
+      await busyRef.current?.flushDraft();
+      toast.info("Semana corrida guardada como rascunho.");
     }
     if (isEditMode) {
       await flushAutosave();
@@ -1145,7 +1142,9 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
             </TabsList>
             <TabsContent value="macros" className="mt-4"><MacrosTab payload={payload} setPayload={updatePayload} onEditWeek={goToWeekStrip} studentCtx={studentCtx} /></TabsContent>
             <TabsContent value="guidelines" className="mt-4"><GuidelinesTab payload={payload} setPayload={updatePayload} coachId={coachId} onOpenTemplateLibrary={() => setLibraryOpen(true)} /></TabsContent>
-            <TabsContent value="workouts" className="mt-4">
+            {/* Com a Semana corrida aberta, a aba fica montada (escondida) ao trocar de aba:
+                antes, ir para Dieta/Macros desmontava o editor e a edição sumia. */}
+            <TabsContent value="workouts" className="mt-4 data-[state=inactive]:hidden" forceMount={busyMounted ? true : undefined}>
               {/* Treino atual ↔ Semana Corrida: o mesmo editor, um de cada vez. */}
               <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted/50 p-1 w-full sm:w-auto" role="radiogroup" aria-label="Qual treino editar">
