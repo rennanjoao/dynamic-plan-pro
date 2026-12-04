@@ -39,7 +39,14 @@ interface Props {
   onQuickPreset?: (preset: { sets: string; reps: string }) => void;
   /** Control placed between the thumbnail and exercise name. */
   beforeName?: ReactNode;
+  /**
+   * Chamado quando o exercício da linha fica definido: ao escolher da lista ou
+   * ao sair do campo com um nome digitado. `prev` é o exercício de antes da edição.
+   */
+  onCommit?: (next: PickedExercise, prev: PickedExercise | null) => void;
 }
+
+export type PickedExercise = { name: string; gifKey?: string };
 
 /**
  * Combobox de exercício para o coach: enquanto ele digita, sugere itens da
@@ -50,7 +57,7 @@ interface Props {
  */
 export function ExercisePickerInput({
   value, gifKey, onChange, placeholder, className,
-  coachId, onPrescriptionRestore, onQuickPreset, beforeName,
+  coachId, onPrescriptionRestore, onQuickPreset, beforeName, onCommit,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -62,6 +69,8 @@ export function ExercisePickerInput({
   // nome novo que o classificador não reconheceu. Nunca bloqueia salvar.
   const [needsGroupPrompt, setNeedsGroupPrompt] = useState<string | null>(null);
   const lastHandledName = useRef<string>("");
+  // Exercício da linha antes da edição atual (para o onCommit saber o que mudou).
+  const committed = useRef<PickedExercise | null>(null);
   const [showGif, setShowGif] = useState(false);
   const gifUrl = useExerciseGif(value, gifKey);
 
@@ -93,6 +102,9 @@ export function ExercisePickerInput({
     skipNextSearch.current = true;
     skipNextBlur.current = true;
     onChange({ name: s.displayName, gifKey: s.key });
+    const prev = committed.current;
+    committed.current = { name: s.displayName, gifKey: s.key };
+    onCommit?.({ name: s.displayName, gifKey: s.key }, prev);
     setSuggestions([]);
     setOpen(false);
     setNeedsGroupPrompt(null);
@@ -115,6 +127,14 @@ export function ExercisePickerInput({
       return;
     }
     const name = value.trim();
+    // Nome digitado livremente (sem item da biblioteca): conta como exercício definido.
+    if (onCommit && name && !gifKey) {
+      const prev = committed.current;
+      if (!prev || prev.gifKey || toExerciseKey(prev.name.trim()) !== toExerciseKey(name)) {
+        committed.current = { name };
+        onCommit({ name }, prev);
+      }
+    }
     if (!name || name.length < 3) return;
     if (gifKey) return; // já tem match na biblioteca via seleção
     if (name === lastHandledName.current) return;
@@ -207,7 +227,10 @@ export function ExercisePickerInput({
               onChange({ name: e.target.value, gifKey: gifKey ? undefined : gifKey });
               setOpen(true);
             }}
-            onFocus={() => setOpen(true)}
+            onFocus={() => {
+              setOpen(true);
+              committed.current = { name: value.trim(), gifKey };
+            }}
             onKeyDown={(e) => {
               if (!showList) return;
               if (e.key === "ArrowDown") { e.preventDefault(); setHighlight((h) => Math.min(h + 1, suggestions.length - 1)); }

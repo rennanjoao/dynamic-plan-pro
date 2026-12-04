@@ -2,7 +2,7 @@
  * WorkoutsTab.tsx — aba "Treinos" do ProtocolBuilder.
  */
 import { WorkoutDurationChip } from "./WorkoutDurationChip";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import {
 import { toast } from "sonner";
 import { ExercisePickerInput } from "@/components/coach/ExercisePickerInput";
 import { ExerciseNoteInput } from "./ExerciseNoteInput";
-import { findSavedNote, useExerciseNotes } from "@/hooks/useExerciseNotes";
+import { findSavedNote, noteOnExerciseChange, useExerciseNotes, type ExerciseIdentity } from "@/hooks/useExerciseNotes";
 import { ExerciseSubstitutesPopover } from "@/components/coach/ExerciseSubstitutesPopover";
 import { CoachExerciseLibraryDialog, type LibraryPickItem } from "@/components/coach/CoachExerciseLibraryDialog";
 import { MobilityTemplateBar } from "@/components/coach/MobilityTemplateBar";
@@ -127,15 +127,22 @@ export function WorkoutsTab({
   }, []);
 
   const confirm = useConfirm();
-  const updDay = (idx: number, patch: Partial<ProtocolPayload["workouts"][number]>) => { const n = [...payload.workouts]; n[idx] = { ...n[idx], ...patch }; setPayload({ ...payload, workouts: n }); };
-  // Observação padrão por exercício: ao escolher o exercício na biblioteca, a obs salva vem junto.
+  // setPayload não aceita função: várias alterações no mesmo clique (ex.: escolher o
+  // exercício + memória de prescrição + obs padrão) partem sempre do último payload,
+  // senão a última apaga as anteriores.
+  const latest = useRef(payload);
+  latest.current = payload;
+  const commitPayload = (next: ProtocolPayload) => { latest.current = next; setPayload(next); };
+  const updDay = (idx: number, patch: Partial<ProtocolPayload["workouts"][number]>) => { const cur = latest.current; const n = [...cur.workouts]; n[idx] = { ...n[idx], ...patch }; commitPayload({ ...cur, workouts: n }); };
+  const updEx = (di: number, ei: number, patch: any) => { const cur = latest.current; const n = [...cur.workouts]; const exs = [...n[di].exercises]; exs[ei] = { ...exs[ei], ...patch }; n[di] = { ...n[di], exercises: exs }; commitPayload({ ...cur, workouts: n }); };
+  // Observação padrão por exercício: acompanha o exercício escolhido/digitado na linha.
   const { data: savedNotes } = useExerciseNotes(coachId ?? null);
-  const withSavedNote = (ex: { notes?: string }, patch: { name?: string; gifKey?: string }) => {
-    if (!patch.gifKey || String(ex.notes ?? "").trim()) return patch;
-    const note = findSavedNote(savedNotes, patch);
-    return note ? { ...patch, notes: note } : patch;
+  const syncNote = (di: number, ei: number, next: ExerciseIdentity, prev: ExerciseIdentity | null) => {
+    const row = latest.current.workouts[di]?.exercises[ei];
+    if (!row) return;
+    const notes = noteOnExerciseChange(savedNotes, row.notes, prev, next);
+    if (notes !== null) updEx(di, ei, { notes });
   };
-  const updEx = (di: number, ei: number, patch: any) => { const n = [...payload.workouts]; const exs = [...n[di].exercises]; exs[ei] = { ...exs[ei], ...patch }; n[di] = { ...n[di], exercises: exs }; setPayload({ ...payload, workouts: n }); };
   const removeExerciseAt = (di: number, ei: number) => {
     const nextExercises = payload.workouts[di].exercises.filter((_, i) => i !== ei);
     setPayload(applyDayExercisesChange(payload, di, nextExercises));
@@ -499,7 +506,8 @@ export function WorkoutsTab({
                       <ExercisePickerInput
                         value={ex.name}
                         gifKey={(ex as any).gifKey}
-                        onChange={(patch) => updEx(di, ei, withSavedNote(ex, patch))}
+                        onChange={(patch) => updEx(di, ei, patch)}
+                        onCommit={(next, prev) => syncNote(di, ei, next, prev)}
                         placeholder="Ex: Mobilidade de quadril"
                       />
                     </div>
@@ -596,7 +604,8 @@ export function WorkoutsTab({
                     <ExercisePickerInput
                       value={ex.name}
                       gifKey={(ex as any).gifKey}
-                      onChange={(patch) => updEx(di, ei, withSavedNote(ex, patch))}
+                      onChange={(patch) => updEx(di, ei, patch)}
+                      onCommit={(next, prev) => syncNote(di, ei, next, prev)}
                       placeholder="Ex: Supino reto"
                       coachId={coachId}
                       onPrescriptionRestore={periodOn ? undefined : (rx) => {

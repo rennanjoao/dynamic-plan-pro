@@ -1,9 +1,9 @@
 /**
  * Observação padrão por exercício (coach_exercise_notes, privado do coach).
- * Chave: gifKey do exercício (quando veio da biblioteca) ou o nome normalizado.
+ * Chaves: gifKey do exercício (quando veio da biblioteca) e o nome normalizado.
  * Ao puxar o exercício para qualquer aluno, a observação salva já vem preenchida.
  *
- * Guardado num cache simples por coach (sem React Query), para o construtor
+ * Cache simples por coach (mesmo padrão de prescriptionMemory), para o construtor
  * funcionar em qualquer tela — inclusive fora de um QueryClientProvider.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
@@ -11,10 +11,12 @@ import { sb } from "@/integrations/supabase/untyped";
 import { toExerciseKey } from "@/lib/workoutTypes";
 
 export type ExerciseNotesMap = Map<string, string>;
-type ExLike = { name?: string | null; gifKey?: string | null };
+export type ExerciseIdentity = { name?: string | null; gifKey?: string | null };
+
+export const EXERCISE_NOTE_MAX = 500;
 
 /** Chaves possíveis do exercício: gifKey primeiro, depois o nome. */
-export function exerciseNoteKeys(ex: ExLike): string[] {
+export function exerciseNoteKeys(ex: ExerciseIdentity): string[] {
   const keys: string[] = [];
   if (ex.gifKey) keys.push(ex.gifKey);
   const byName = toExerciseKey(String(ex.name ?? "").trim());
@@ -22,38 +24,83 @@ export function exerciseNoteKeys(ex: ExLike): string[] {
   return keys;
 }
 
-export function findSavedNote(map: ExerciseNotesMap | undefined, ex: ExLike): string | null {
+export function findSavedNote(map: ExerciseNotesMap | undefined, ex: ExerciseIdentity): string | null {
   if (!map) return null;
   for (const k of exerciseNoteKeys(ex)) { const n = map.get(k); if (n) return n; }
   return null;
+}
+
+/**
+ * Obs da linha quando o exercício muda (escolhido da lista ou digitado).
+ * A obs padrão acompanha o exercício: campo vazio recebe a padrão do novo
+ * exercício; obs que era a padrão do exercício anterior é trocada (ou limpa).
+ * Obs escrita à mão nunca é mexida. Retorna null quando não há o que mudar.
+ */
+export function noteOnExerciseChange(
+  map: ExerciseNotesMap | undefined,
+  currentNotes: string | null | undefined,
+  prev: ExerciseIdentity | null,
+  next: ExerciseIdentity,
+): string | null {
+  const cur = String(currentNotes ?? "").trim();
+  const prevDefault = prev ? findSavedNote(map, prev) : null;
+  if (cur && cur !== prevDefault) return null;
+  const nextDefault = findSavedNote(map, next) ?? "";
+  return nextDefault === cur ? null : nextDefault;
+}
+
+/** Preenche a obs vazia dos exercícios com a obs padrão (ex.: ao aplicar um modelo de treino). */
+export function fillDefaultNotes<E extends ExerciseIdentity & { notes?: string | null }>(
+  exercises: E[],
+  map: ExerciseNotesMap | undefined,
+): E[] {
+  if (!map?.size) return exercises;
+  return exercises.map((ex) => {
+    if (String(ex.notes ?? "").trim()) return ex;
+    const note = findSavedNote(map, ex);
+    return note ? { ...ex, notes: note } : ex;
+  });
 }
 
 // ── Cache por coach ──────────────────────────────────────────────────────────
 const EMPTY: ExerciseNotesMap = new Map();
 const maps = new Map<string, ExerciseNotesMap>();
 const loading = new Set<string>();
+const failedAt = new Map<string, number>();
+const RETRY_MS = 30_000;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 async function load(coachId: string) {
   if (maps.has(coachId) || loading.has(coachId)) return;
+  // Falhou há pouco (rede, ou migração ainda não aplicada): espera antes de tentar de novo.
+  if (Date.now() - (failedAt.get(coachId) ?? 0) < RETRY_MS) return;
   loading.add(coachId);
   try {
     const { data, error } = await sb.from("coach_exercise_notes").select("exercise_key, notes").eq("coach_id", coachId);
-    // Sem a tabela (migração não aplicada) segue sem observação padrão.
-    maps.set(coachId, error ? new Map() : new Map((data ?? []).map((r: { exercise_key: string; notes: string }) => [r.exercise_key, r.notes])));
+    if (error) throw error;
+    maps.set(coachId, new Map((data ?? []).map((r: { exercise_key: string; notes: string }) => [r.exercise_key, r.notes])));
+    failedAt.delete(coachId);
+    emit();
   } catch {
-    maps.set(coachId, new Map());
+    // Não guarda a falha como "sem observações": a próxima tela/linha tenta de novo.
+    failedAt.set(coachId, Date.now());
   } finally {
     loading.delete(coachId);
-    emit();
   }
 }
 
 /** Só para testes. */
 export function __setExerciseNotes(coachId: string, entries: Record<string, string>) {
   maps.set(coachId, new Map(Object.entries(entries)));
+  failedAt.delete(coachId);
+  emit();
+}
+
+/** Só para testes. */
+export function __resetExerciseNotes() {
+  maps.clear(); loading.clear(); failedAt.clear();
   emit();
 }
 
@@ -67,20 +114,25 @@ type MutateOpts = { onSuccess?: () => void; onError?: (e: unknown) => void };
 
 export function useSaveExerciseNote(coachId: string | null) {
   const [isPending, setPending] = useState(false);
-  const mutate = useCallback(async ({ ex, notes }: { ex: ExLike; notes: string | null }, opts: MutateOpts = {}) => {
+  const mutate = useCallback(async ({ ex, notes }: { ex: ExerciseIdentity; notes: string | null }, opts: MutateOpts = {}) => {
     try {
       if (!coachId) throw new Error("Sem coach");
       const keys = exerciseNoteKeys(ex);
       if (!keys.length) throw new Error("Escolha o exercício antes de salvar a observação.");
-      const text = (notes ?? "").trim().slice(0, 500);
+      const text = (notes ?? "").trim();
+      if (text.length > EXERCISE_NOTE_MAX) throw new Error(`A observação padrão aceita até ${EXERCISE_NOTE_MAX} caracteres.`);
       setPending(true);
+      const exerciseName = String(ex.name ?? "").trim().slice(0, 200) || null;
+      // Grava pela chave do GIF e pelo nome: vale ao escolher da biblioteca e ao digitar o nome.
       const { error } = text
-        ? await sb.from("coach_exercise_notes").upsert({ coach_id: coachId, exercise_key: keys[0], notes: text }, { onConflict: "coach_id,exercise_key" })
-        // Remover: apaga por gifKey e por nome (pode ter sido salva de qualquer um dos dois jeitos).
+        ? await sb.from("coach_exercise_notes").upsert(
+          keys.map((k) => ({ coach_id: coachId, exercise_key: k, exercise_name: exerciseName, notes: text })),
+          { onConflict: "coach_id,exercise_key" },
+        )
         : await sb.from("coach_exercise_notes").delete().eq("coach_id", coachId).in("exercise_key", keys);
       if (error) throw error;
       const next = new Map(maps.get(coachId) ?? []);
-      if (text) next.set(keys[0], text); else keys.forEach((k) => next.delete(k));
+      keys.forEach((k) => (text ? next.set(k, text) : next.delete(k)));
       maps.set(coachId, next);
       emit();
       opts.onSuccess?.();
