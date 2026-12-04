@@ -106,14 +106,20 @@ describe("WorkoutsTab — duplicar treino e limpeza de redundâncias", () => {
 });
 
 describe("WorkoutsTab — periodização ligada: a semana manda, exceção marcada", () => {
-  it("campos vazios mostram a Semana 1 em cinza; digitar grava exceção nas 4 semanas", async () => {
+  it("campos vazios dizem 'da semana' e os valores das semanas ficam na linha própria; digitar grava exceção nas 4 semanas", async () => {
     const p = payloadWith();
     p.workouts[0].exercises[0] = { ...p.workouts[0].exercises[0], sets: "", reps: "" };
     const setPayload = setup(p);
     const card = screen.getByTestId("workout-card-A");
     const reps = within(card).getAllByTestId("rx-reps")[0] as HTMLInputElement;
     expect(reps.value).toBe("");
-    expect(reps.placeholder).toBe("S1 5–8"); // "5 a 8 reps" compactado para caber no campo
+    // Antes era "S1 5–8", que no campo estreito parecia "S15–8".
+    expect(reps.placeholder).toBe("da semana");
+    expect(reps.title).toMatch(/Segue a semana: 5–8/);
+    const row = within(card).getByTestId("week-values-row").parentElement!;
+    expect(row.textContent).toContain("Semanas 1 → 4");
+    expect(row.textContent).toMatch(/5–8/);
+    expect(row.textContent).not.toMatch(/S1/);
     expect(reps.dataset.exception).toBeUndefined();
     await userEvent.type(reps, "6");
     const next = setPayload.mock.calls.at(-1)![0];

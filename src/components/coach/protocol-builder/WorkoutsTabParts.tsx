@@ -300,9 +300,12 @@ export function RxInput({
   placeholder,
   exception,
   mixed,
+  weekHint,
   onChange,
 }: {
   field: keyof typeof RX_LABEL;
+  /** Periodização ligada: valores das semanas 1→4 ("4 · 4 · 3 · 3"), mostrados no rótulo do celular e na dica. */
+  weekHint?: string;
   value: string;
   placeholder: string;
   /** Periodização ligada e o coach digitou: vale nas 4 semanas para este exercício. */
@@ -313,13 +316,22 @@ export function RxInput({
 }) {
   return (
     <label className="block min-w-0">
-      <span className="md:hidden block text-[11px] uppercase tracking-wide text-muted-foreground mb-0.5">{RX_LABEL[field]}</span>
+      <span className="md:hidden block text-[11px] uppercase tracking-wide text-muted-foreground mb-0.5 truncate">
+        {RX_LABEL[field]}
+        {weekHint ? <span className="normal-case tracking-normal text-primary/90"> · {weekHint}</span> : null}
+      </span>
       <Input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={mixed ? "varia por semana" : placeholder}
+        placeholder={mixed ? "varia" : placeholder}
         aria-label={RX_LABEL[field]}
-        title={exception || mixed ? "Exceção deste exercício (vale nas semanas da periodização)" : undefined}
+        title={
+          exception || mixed
+            ? "Exceção deste exercício (vale nas semanas da periodização). Apague para voltar ao valor da semana."
+            : weekHint
+              ? `Segue a semana: ${weekHint} (semanas 1 → 4). Digite para criar uma exceção só neste exercício.`
+              : undefined
+        }
         className={cn("h-8 text-base md:text-sm", (exception || mixed) && "border-primary/70 bg-primary/5")}
         data-testid={`rx-${field}`}
         data-exception={exception || mixed ? "true" : undefined}

@@ -30,9 +30,11 @@ export function WorkoutDurationChip({ day, periodization, cardio = [], sessionLi
   const over = !!sessionLimitMin && total > sessionLimitMin;
 
   const allSame = avgs.every((a) => a === avgs[0]);
+  // Sem a notação "S1 ~60 · S2 ~50" (confundia com os campos): mostra a faixa e o detalhe fica na dica.
   const label = weeks && !allSame
-    ? avgs.map((a, i) => `S${i + 1} ~${a}`).join(" · ") + " min"
+    ? `~${Math.min(...avgs)}–${Math.max(...avgs)} min`
     : `~${avgs[0]} min`;
+  const perWeek = weeks && !allSame ? avgs.map((a, i) => `semana ${i + 1}: ~${a} min`).join(", ") : null;
   const range = weeks ? null : `${base.minMinutes}–${base.maxMinutes} min`;
 
   return (
@@ -45,7 +47,7 @@ export function WorkoutDurationChip({ day, periodization, cardio = [], sessionLi
       )}
       title={[
         "Tempo médio estimado: séries × (execução + descanso) + montagem de cada exercício (terra, agachamento livre e supino com barra contam aquecimento e anilhas).",
-        range ? `Faixa: ${range}.` : "Varia com a semana da periodização.",
+        range ? `Faixa: ${range}.` : perWeek ? `Varia com a periodização (${perWeek}).` : "",
         cardioMin ? `Aeróbico: +${cardioMin} min.` : "",
         sessionLimitMin ? `O aluno tem até ${sessionLimitMin} min por treino.` : "",
       ].filter(Boolean).join(" ")}
