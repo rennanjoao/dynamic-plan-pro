@@ -250,3 +250,12 @@ describe("construtor de treino", () => {
     expect(t.all().at(-1)).toMatchObject({ name: "Mobilidade de quadril", gifKey: "mob_quadril", notes: MOB });
   });
 });
+
+describe("erro ao salvar", () => {
+  it("explica o motivo em vez de uma mensagem genérica", async () => {
+    const { describeSaveError } = await import("@/hooks/useExerciseNotes");
+    expect(describeSaveError({ code: "PGRST205", message: "Could not find the table 'public.coach_exercise_notes' in the schema cache" })).toMatch(/ainda não existe no banco/);
+    expect(describeSaveError({ code: "42501", message: "new row violates row-level security policy" })).toMatch(/Sem permissão/);
+    expect(describeSaveError({ message: "timeout" })).toBe("Não foi possível salvar a observação padrão: timeout");
+  });
+});

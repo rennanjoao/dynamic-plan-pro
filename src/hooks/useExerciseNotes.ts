@@ -110,6 +110,18 @@ export function useExerciseNotes(coachId: string | null): { data: ExerciseNotesM
   return { data };
 }
 
+/** Erro do banco (objeto do PostgREST, não é Error) em texto que o coach entenda. */
+export function describeSaveError(error: { code?: string; message?: string } | null | undefined): string {
+  const code = error?.code ?? "";
+  const msg = error?.message ?? "";
+  if (code === "PGRST205" || code === "42P01" || /schema cache|does not exist/i.test(msg)) {
+    return "A tabela de observações padrão ainda não existe no banco. Falta aplicar a atualização do banco no Lovable.";
+  }
+  if (code === "PGRST204" || /column/i.test(msg)) return "O banco está desatualizado para a observação padrão. Falta aplicar a atualização do banco no Lovable.";
+  if (code === "42501" || /row-level security/i.test(msg)) return "Sem permissão para salvar a observação padrão nesta conta.";
+  return msg ? `Não foi possível salvar a observação padrão: ${msg}` : "Não foi possível salvar a observação padrão.";
+}
+
 type MutateOpts = { onSuccess?: () => void; onError?: (e: unknown) => void };
 
 export function useSaveExerciseNote(coachId: string | null) {
@@ -130,7 +142,7 @@ export function useSaveExerciseNote(coachId: string | null) {
           { onConflict: "coach_id,exercise_key" },
         )
         : await sb.from("coach_exercise_notes").delete().eq("coach_id", coachId).in("exercise_key", keys);
-      if (error) throw error;
+      if (error) throw new Error(describeSaveError(error));
       const next = new Map(maps.get(coachId) ?? []);
       keys.forEach((k) => (text ? next.set(k, text) : next.delete(k)));
       maps.set(coachId, next);
