@@ -13,7 +13,9 @@ const h = vi.hoisted(() => ({
   setPayload: null as null | ((p: unknown) => void),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+// Rascunho no banco: sem tabela nos testes (fica só o do aparelho).
+vi.mock("@/integrations/supabase/untyped", () => ({ sb: { from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }), upsert: async () => ({ error: null }), delete: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }) }) } }));
 vi.mock("@/hooks/useBusyWeek", () => {
   const m = (fn: (v: unknown) => void) => ({
     isPending: false,
@@ -90,6 +92,7 @@ type Editor = { workouts: Array<{ key: string; focus: string; exercises: Array<{
 
 describe("Protocolo → Treinos → Semana corrida", () => {
   beforeEach(() => {
+    localStorage.clear();
     h.plans = [plan]; h.assignments = []; h.missing = false; h.editorPayload = null;
     [h.upsert, h.setEnabled, h.savePlan].forEach((f) => f.mockReset());
   });
@@ -189,4 +192,44 @@ describe("Protocolo → Treinos → Semana corrida", () => {
     expect(call.studentId).toBe("s2");
     expect(call.payload.workouts[0].exercises[0]).toMatchObject({ name: "Leg press", sets: "4" });
   });
+
+  it("rascunho: sair (desmontar) e voltar reabre a edição não salva, sem liberar ao aluno", async () => {
+    h.assignments = [assignment()];
+    const first = show();
+    const ed = h.editorPayload as Editor;
+    h.setPayload!({ ...ed, carbCycle: { ...ed.carbCycle, seg: "high" } });
+    expect(await screen.findByTestId("busy-inline-savebar")).toBeTruthy();
+    first.unmount();
+    expect(h.upsert).not.toHaveBeenCalled(); // rascunho não chega ao aluno
+    show();
+    expect((h.editorPayload as Editor).carbCycle.seg).toBe("high");
+    expect(await screen.findByTestId("busy-inline-savebar")).toBeTruthy();
+  });
+
+  it("rascunho: salvar limpa o rascunho guardado", async () => {
+    h.assignments = [assignment()];
+    const first = show();
+    const ed = h.editorPayload as Editor;
+    h.setPayload!({ ...ed, carbCycle: { ...ed.carbCycle, seg: "high" } });
+    await userEvent.click(await screen.findByTestId("busy-inline-save"));
+    expect(h.upsert).toHaveBeenCalledTimes(1);
+    first.unmount();
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("busy_week_draft:"))).toHaveLength(0);
+  });
+
+  it("flushDraft guarda na hora (usado ao sair do construtor)", async () => {
+    h.assignments = [assignment()];
+    const ref = createRef<BusyWeekInlineHandle>();
+    render(
+      <ConfirmProvider>
+        <BusyWeekInlineEditor ref={ref} coachId="c1" studentId="s1" studentName="Ana" protocolWorkouts={protocolWorkouts} />
+      </ConfirmProvider>,
+    );
+    const ed = h.editorPayload as Editor;
+    act(() => { h.setPayload!({ ...ed, carbCycle: { ...ed.carbCycle, seg: "high" } }); });
+    await act(async () => { await ref.current!.flushDraft(); });
+    const raw = localStorage.getItem("busy_week_draft:c1:s1");
+    expect(raw && JSON.parse(raw).payload.carbCycle.seg).toBe("high");
+  });
 });
+

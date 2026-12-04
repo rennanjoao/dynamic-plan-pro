@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, Search, Mail, CheckCircle2 } from "lucide-react";
 import { listAllLibraryExercises } from "@/lib/exerciseLibrary";
+import { MUSCLE_GROUP_LABELS, MUSCLE_GROUP_OPTIONS, type MuscleGroup } from "@/lib/muscleGroupClassifier";
 import { toExerciseKey } from "@/lib/workoutTypes";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,8 @@ export interface LibraryPickItem {
   key: string;
   displayName: string;
   url: string;
+  /** Grupo muscular principal (do cadastro ou pelo nome), para o filtro. */
+  primaryMuscleGroup?: MuscleGroup | null;
 }
 
 interface Props {
@@ -35,6 +38,8 @@ export function CoachExerciseLibraryDialog({
   const [loading, setLoading] = useState(false);
   const [all, setAll] = useState<LibraryPickItem[]>([]);
   const [query, setQuery] = useState("");
+  // Filtro por musculatura (só o grupo principal: "Glúteo" mostra o que é de glúteo).
+  const [group, setGroup] = useState<MuscleGroup | "all">("all");
   const [selected, setSelected] = useState<Map<string, LibraryPickItem>>(new Map());
 
   useEffect(() => {
@@ -50,15 +55,23 @@ export function CoachExerciseLibraryDialog({
   // Reseta busca e seleção sempre que o diálogo é reaberto — evita carregar
   // seleção de uma sessão anterior de forma confusa.
   useEffect(() => {
-    if (open) { setQuery(""); setSelected(new Map()); }
+    if (open) { setQuery(""); setSelected(new Map()); setGroup("all"); }
   }, [open]);
 
+  // Quantos exercícios por grupo (só aparecem os grupos que têm exercício).
+  const groupCounts = useMemo(() => {
+    const m = new Map<MuscleGroup, number>();
+    all.forEach((i) => { if (i.primaryMuscleGroup) m.set(i.primaryMuscleGroup, (m.get(i.primaryMuscleGroup) ?? 0) + 1); });
+    return m;
+  }, [all]);
+
   const filtered = useMemo(() => {
+    const byGroup = group === "all" ? all : all.filter((i) => i.primaryMuscleGroup === group);
     const q = query.trim();
-    if (!q) return all;
+    if (!q) return byGroup;
     const needle = toExerciseKey(q);
-    return all.filter((item) => toExerciseKey(item.displayName).includes(needle) || toExerciseKey(item.key).includes(needle));
-  }, [all, query]);
+    return byGroup.filter((item) => toExerciseKey(item.displayName).includes(needle) || toExerciseKey(item.key).includes(needle));
+  }, [all, query, group]);
 
   const existingSet = useMemo(() => new Set(existingKeys ?? []), [existingKeys]);
 
@@ -106,6 +119,35 @@ export function CoachExerciseLibraryDialog({
               autoFocus
             />
           </div>
+          {groupCounts.size > 0 && (
+            <div
+              className="mt-2 -mx-4 px-4 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]"
+              role="radiogroup"
+              aria-label="Filtrar por musculatura"
+              data-testid="library-muscle-filter"
+            >
+              {(["all", ...MUSCLE_GROUP_OPTIONS.filter((g) => groupCounts.has(g))] as const).map((g) => {
+                const on = group === g;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setGroup(g)}
+                    className={cn(
+                      "shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                      on ? "border-primary bg-primary/10 text-primary font-semibold" : "border-border/60 text-muted-foreground hover:text-foreground",
+                    )}
+                    data-testid={`muscle-chip-${g}`}
+                  >
+                    {g === "all" ? "Todos" : MUSCLE_GROUP_LABELS[g]}
+                    {g !== "all" && <span className="ml-1 opacity-60 tabular-nums">{groupCounts.get(g)}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 min-h-[240px]">
@@ -115,7 +157,7 @@ export function CoachExerciseLibraryDialog({
             </div>
           ) : filtered.length === 0 ? (
             <p className="text-center text-xs text-muted-foreground py-10">
-              Nenhum exercício encontrado{query ? ` para "${query}"` : ""}.
+              Nenhum exercício encontrado{query ? ` para "${query}"` : ""}{group !== "all" ? ` em ${MUSCLE_GROUP_LABELS[group]}` : ""}.
             </p>
           ) : (
             <ul className="space-y-1 pb-2">

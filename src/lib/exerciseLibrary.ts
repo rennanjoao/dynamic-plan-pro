@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
 import { toExerciseKey } from "@/lib/workoutTypes";
-import type { MuscleGroup } from "@/lib/muscleGroupClassifier";
+import { classifyExerciseByName, type MuscleGroup } from "@/lib/muscleGroupClassifier";
 
 export const EXERCISE_GIFS_BUCKET = "exercicios-gifs";
 
@@ -110,31 +110,34 @@ export async function loadLibrary(): Promise<Map<string, LibraryEntry>> {
 
   inflight = (async () => {
     const map = new Map<string, LibraryEntry>();
-    const { data, error } = await supabase
-      .from("exercise_library")
-      // display_name/aliases/grupos foram adicionados via migrations aditivas; usamos any-cast
-      // porque os types gerados podem ainda não conter as novas colunas.
-      .select("exercise_key, file_name, display_name, aliases, primary_muscle_group, secondary_muscle_groups")
-      // Exclui linhas "só classificação" — criadas pelo RPC classify_exercise_library_entry
-      // (disparado no onBlur do picker para registrar grupo muscular) quando o exercício
-      // ainda não tem gif de verdade. Sem esse filtro, essas linhas entram no mapa com
-      // file_name nulo e getPublicUrl(null) gera uma URL quebrada em vez de "sem gif".
-      .not("file_name", "is", null) as unknown as {
-        data: Array<{
-          exercise_key: string;
-          file_name: string;
-          display_name: string | null;
-          aliases: string[] | null;
-          primary_muscle_group: string | null;
-          secondary_muscle_groups: string[] | null;
-        }> | null;
-        error: unknown;
-      };
-
-    if (!error && data) {
+    type Row = {
+      exercise_key: string;
+      file_name: string;
+      display_name: string | null;
+      aliases: string[] | null;
+      primary_muscle_group: string | null;
+      secondary_muscle_groups: string[] | null;
+    };
+    // O Supabase devolve no máximo 1000 linhas por consulta: a biblioteca passou
+    // disso e os GIFs depois da linha 1000 (em ordem de chave) apareciam para o
+    // aluno como "não encontrado". Agora busca em páginas até acabar.
+    const PAGE = 1000;
+    let failed = false;
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase
+        .from("exercise_library")
+        // display_name/aliases/grupos foram adicionados via migrations aditivas; usamos any-cast
+        // porque os types gerados podem ainda não conter as novas colunas.
+        .select("exercise_key, file_name, display_name, aliases, primary_muscle_group, secondary_muscle_groups")
+        // Exclui linhas "só classificação" — criadas pelo RPC classify_exercise_library_entry
+        // (disparado no onBlur do picker para registrar grupo muscular) quando o exercício
+        // ainda não tem gif de verdade. Sem esse filtro, essas linhas entram no mapa com
+        // file_name nulo e getPublicUrl(null) gera uma URL quebrada em vez de "sem gif".
+        .not("file_name", "is", null)
+        .order("exercise_key", { ascending: true })
+        .range(from, from + PAGE - 1) as unknown as { data: Row[] | null; error: unknown };
+      if (error || !data) { failed = true; break; }
       for (const row of data) {
-        // Segunda trava (defensiva): mesmo que o filtro acima falhe por algum motivo,
-        // nunca registra entrada sem file_name real no mapa.
         if (!row.file_name) continue;
         const { data: pub } = supabase.storage
           .from(EXERCISE_GIFS_BUCKET)
@@ -148,6 +151,13 @@ export async function loadLibrary(): Promise<Map<string, LibraryEntry>> {
           secondaryMuscleGroups: (row.secondary_muscle_groups as MuscleGroup[] | null) ?? [],
         });
       }
+      if (data.length < PAGE) break;
+    }
+    // Falhou (rede/servidor): não guarda o mapa vazio/parcial — senão o aluno
+    // ficaria sem GIF até recarregar o app. A próxima chamada tenta de novo.
+    if (failed) {
+      inflight = null;
+      return map;
     }
     cache = map;
     return map;
@@ -206,11 +216,15 @@ export async function searchExerciseLibrary(
  * não é uma fonte de dados paralela.
  */
 export async function listAllLibraryExercises(): Promise<
-  Array<{ key: string; displayName: string; url: string }>
+  Array<{ key: string; displayName: string; url: string; primaryMuscleGroup: MuscleGroup | null }>
 > {
   const lib = await loadLibrary();
   return [...lib.values()]
-    .map(({ key, displayName, url }) => ({ key, displayName, url }))
+    .map(({ key, displayName, url, primaryMuscleGroup }) => ({
+      key, displayName, url,
+      // Sem grupo cadastrado: usa o classificador pelo nome (para o filtro por músculo).
+      primaryMuscleGroup: primaryMuscleGroup ?? classifyExerciseByName(displayName).primary,
+    }))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, "pt-BR"));
 }
 
