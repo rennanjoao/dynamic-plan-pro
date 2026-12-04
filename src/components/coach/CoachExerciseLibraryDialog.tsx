@@ -121,7 +121,7 @@ export function CoachExerciseLibraryDialog({
           </div>
           {groupCounts.size > 0 && (
             <div
-              className="mt-2 -mx-4 px-4 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]"
+              className="mt-2 flex flex-wrap gap-1.5 pb-1"
               role="radiogroup"
               aria-label="Filtrar por musculatura"
               data-testid="library-muscle-filter"

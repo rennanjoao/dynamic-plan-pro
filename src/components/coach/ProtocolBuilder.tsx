@@ -330,6 +330,9 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
   useEffect(() => {
     if (!isDirty && !busyDirty) return;
     const handler = (e: BeforeUnloadEvent) => {
+      // Semana corrida: vira rascunho sozinha (nunca publica ao sair), sem perguntar.
+      if (busyDirty) void busyRef.current?.flushDraft();
+      if (!isDirty) return;
       e.preventDefault();
       e.returnValue = '';
     };
