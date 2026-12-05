@@ -33,6 +33,9 @@ import { INVERT_LABEL, INVERT_OPTIONS, type InvertMode } from "@/lib/workoutInve
 import type { ProtocolPayload } from "@/lib/protocolSchema";
 import { DAY_LABEL, cardioFromLink, cardioLinkValue } from "@/lib/cardioLink";
 
+/** Tipos de aeróbico do construtor (o aluno vê o nome como está aqui). */
+export const CARDIO_TYPES = ["AEJ", "LISS", "HIIT", "Caminhada", "Bicicleta", "Escada", "Elíptico", "Outro"] as const;
+
 const ABBR: Record<string, string> = { seg: "Seg", ter: "Ter", qua: "Qua", qui: "Qui", sex: "Sex", sab: "Sáb", dom: "Dom" };
 
 // ── Faixa da semana ──────────────────────────────────────────────────────────
@@ -433,7 +436,7 @@ export function CardioSection({
                 <Label className="text-[11px] uppercase text-muted-foreground">Tipo</Label>
                 <Select value={c.type || "Outro"} onValueChange={(v) => patch(ci, { type: v })}>
                   <SelectTrigger className="h-8 text-xs mt-1"><SelectValue placeholder="Tipo" /></SelectTrigger>
-                  <SelectContent>{["AEJ", "LISS", "HIIT", "Caminhada", "Bicicleta", "Outro"].map((t) => <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>)}</SelectContent>
+                  <SelectContent>{CARDIO_TYPES.map((t) => <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div>
