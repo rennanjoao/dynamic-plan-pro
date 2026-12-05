@@ -90,6 +90,8 @@ export function resolveExerciseInWeek<T extends ExLike>(
     name: swappedName || ex.name,
     gifKey: renamed ? (str(ov?.gifKey) || undefined) : ex.gifKey,
     notes: str(ov?.notes) || ex.notes,
+    // O áudio é do exercício original: na semana em que ele é trocado, não toca.
+    ...(renamed ? { audioPath: undefined } : {}),
     overridden: !!ov && Object.keys(ov).some((k) => k !== "exerciseId" && str(ov[k])),
   };
 }

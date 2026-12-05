@@ -10,12 +10,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   Plus, Trash2, ChevronDown, CheckCircle2, GripVertical,
-  StretchHorizontal, Dumbbell, Library, CopyPlus,
+  StretchHorizontal, Dumbbell, Library, CopyPlus, BookmarkCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ExercisePickerInput } from "@/components/coach/ExercisePickerInput";
 import { ExerciseNoteInput } from "./ExerciseNoteInput";
-import { findSavedNote, noteOnExerciseChange, useExerciseNotes, type ExerciseIdentity } from "@/hooks/useExerciseNotes";
+import { ExerciseDefaultsDialog } from "@/components/coach/ExerciseDefaultsDialog";
+import { audioOnExerciseChange, noteOnExerciseChange, useExerciseNotes, withExerciseDefaults, type ExerciseIdentity } from "@/hooks/useExerciseNotes";
 import { ExerciseSubstitutesPopover } from "@/components/coach/ExerciseSubstitutesPopover";
 import { CoachExerciseLibraryDialog, type LibraryPickItem } from "@/components/coach/CoachExerciseLibraryDialog";
 import { MobilityTemplateBar } from "@/components/coach/MobilityTemplateBar";
@@ -85,14 +86,31 @@ export function WorkoutModelsMenu({
   coachId: string | null;
   onOpenLibrary?: () => void;
 }) {
+  const [defaultsOpen, setDefaultsOpen] = useState(false);
   return (
-    <ModelsMenu
-      sections={[
-        { title: "Treino", content: <WorkoutTemplateQuickPicker payload={payload} setPayload={setPayload} coachId={coachId} /> },
-        { title: "Periodização", content: <PeriodizationTemplateQuickPicker payload={payload} setPayload={setPayload} coachId={coachId} /> },
-      ]}
-      onOpenLibrary={onOpenLibrary}
-    />
+    <>
+      <ModelsMenu
+        sections={[
+          { title: "Treino", content: <WorkoutTemplateQuickPicker payload={payload} setPayload={setPayload} coachId={coachId} /> },
+          { title: "Periodização", content: <PeriodizationTemplateQuickPicker payload={payload} setPayload={setPayload} coachId={coachId} /> },
+          {
+            title: "Exercícios",
+            content: (close) => (
+              <button
+                type="button"
+                onClick={() => { close(); setDefaultsOpen(true); }}
+                className="w-full flex items-center gap-1.5 rounded-md border border-border/60 px-2 py-1.5 text-xs hover:bg-muted"
+                data-testid="open-exercise-defaults"
+              >
+                <BookmarkCheck className="w-3.5 h-3.5" aria-hidden="true" /> Minhas observações e áudios padrão
+              </button>
+            ),
+          },
+        ]}
+        onOpenLibrary={onOpenLibrary}
+      />
+      {defaultsOpen && <ExerciseDefaultsDialog open={defaultsOpen} onOpenChange={setDefaultsOpen} coachId={coachId} />}
+    </>
   );
 }
 
@@ -141,7 +159,11 @@ export function WorkoutsTab({
     const row = latest.current.workouts[di]?.exercises[ei];
     if (!row) return;
     const notes = noteOnExerciseChange(savedNotes, row.notes, prev, next);
-    if (notes !== null) updEx(di, ei, { notes });
+    const audio = audioOnExerciseChange(savedNotes, (row as { audioPath?: string }).audioPath, prev, next);
+    const patch: { notes?: string; audioPath?: string | undefined } = {};
+    if (notes !== null) patch.notes = notes;
+    if (audio !== null) patch.audioPath = audio || undefined;
+    if (Object.keys(patch).length) updEx(di, ei, patch);
   };
   const removeExerciseAt = (di: number, ei: number) => {
     const nextExercises = payload.workouts[di].exercises.filter((_, i) => i !== ei);
@@ -164,12 +186,11 @@ export function WorkoutsTab({
 
   const [libraryDayIndex, setLibraryDayIndex] = useState<number | null>(null);
   const insertFromLibrary = (di: number, items: LibraryPickItem[]) => {
-    const additions = items.map((item) => ({
+    const additions = items.map((item) => withExerciseDefaults({
       ...makeEmptyExercise(),
       name: item.displayName,
       gifKey: item.key,
-      notes: findSavedNote(savedNotes, { name: item.displayName, gifKey: item.key }) ?? "",
-    }));
+    }, savedNotes));
     const nextExercises = buildExercisesWithLibraryAdditions(payload.workouts[di].exercises as any, additions);
     setPayload(applyDayExercisesChange(payload, di, nextExercises));
   };
@@ -490,8 +511,7 @@ export function WorkoutsTab({
                       onApply={(exercises) => {
                         const additions = exercises.map((exercise) => {
                           const withId = exercise.__id ? exercise : { ...exercise, __id: makeEmptyExercise().__id };
-                          const note = !String(withId.notes ?? "").trim() ? findSavedNote(savedNotes, withId as never) : null;
-                          return note ? { ...withId, notes: note } : withId;
+                          return withExerciseDefaults(withId as typeof withId & ExerciseIdentity, savedNotes);
                         });
                         setPayload(applyDayExercisesChange(payload, di, [...day.exercises, ...additions]));
                         setMobOpen((s) => ({ ...s, [di]: true }));
@@ -520,6 +540,8 @@ export function WorkoutsTab({
                       exercise={{ name: ex.name, gifKey: (ex as { gifKey?: string }).gifKey }}
                       value={ex.notes ?? ""}
                       onChange={(v) => updEx(di, ei, { notes: v })}
+                      audioPath={(ex as { audioPath?: string }).audioPath}
+                      onAudioChange={(p) => updEx(di, ei, { audioPath: p ?? undefined })}
                       className="col-span-2 md:col-span-1"
                     />
                     <div className="flex items-center gap-0.5 justify-self-end col-span-2 md:col-span-1">
@@ -581,7 +603,7 @@ export function WorkoutsTab({
             {strengthList.map(({ ex, ei }, si) => {
               const rowId = (ex as any).__id ?? `${day.key}-${ei}`;
               const subs = ((ex as any).allowed_substitutes ?? []) as string[];
-              const showObs = !!ex.notes || !!obsOpen[rowId];
+              const showObs = !!ex.notes || !!(ex as { audioPath?: string }).audioPath || !!obsOpen[rowId];
               return (
               <SortableExerciseRow
                 key={rowId}
@@ -666,6 +688,8 @@ export function WorkoutsTab({
                     exercise={{ name: ex.name, gifKey: (ex as { gifKey?: string }).gifKey }}
                     value={ex.notes ?? ""}
                     onChange={(v) => updEx(di, ei, { notes: v })}
+                    audioPath={(ex as { audioPath?: string }).audioPath}
+                    onAudioChange={(p) => updEx(di, ei, { audioPath: p ?? undefined })}
                   />
                 </div>
                 {!showObs && (

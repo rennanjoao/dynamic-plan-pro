@@ -84,6 +84,7 @@ import { useBusyWeekAssignments } from "@/hooks/useBusyWeek";
 import { DietTab } from "./protocol-builder/DietTab";
 import { PublishBar } from "./protocol-builder/PublishBar";
 import { StudentContextStrip } from "./protocol-builder/StudentContextStrip";
+import { StudentPrivateNote } from "./protocol-builder/StudentPrivateNote";
 import { useStudentContext } from "@/hooks/useStudentContext";
 import { macrosFromWeight } from "@/lib/energyBase";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -1018,7 +1019,11 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
           Ativo e Importar/Exportar (raros) foram para o menu Mais; o nome do
           aluno já está no cabeçalho da página. */}
       {/* Faixa do aluno (Pacote C): o essencial da anamnese e do último check-in. */}
-      <StudentContextStrip studentId={studentId} onOpenAnamnesis={() => setConsultOpen(true)} />
+      <div className="space-y-2">
+        <StudentContextStrip studentId={studentId} onOpenAnamnesis={() => setConsultOpen(true)} />
+        {/* Nota privada do coach sobre o aluno (o aluno não vê). */}
+        <StudentPrivateNote coachId={coachId} studentId={studentId} />
+      </div>
 
       {payload && (
         <Card className="bg-card/60 border-border p-3 sm:p-4" data-testid="protocol-top">

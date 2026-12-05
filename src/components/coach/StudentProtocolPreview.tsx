@@ -12,6 +12,7 @@ import { Activity, Dumbbell, UtensilsCrossed, FileText, BarChart3, Calendar, X }
 import type { ProtocolPayload } from "@/lib/protocolSchema";
 import { WEEKDAYS, isMobilityExercise } from "@/lib/protocolSchema";
 import { MobilityExerciseRow } from "@/components/student/MobilityExerciseRow";
+import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { Private } from "@/components/coach/PrivacyMode";
 
 export type PreviewSection = "macros" | "guidelines" | "workouts" | "diet" | "cycle";
@@ -153,6 +154,9 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                                 <p className="text-xs text-muted-foreground mt-2 italic bg-muted/30 p-2 rounded border-l-2 border-primary/50">
                                   {ex.notes}
                                 </p>
+                              )}
+                              {(ex as { audioPath?: string }).audioPath && (
+                                <ExerciseAudioPlayer path={(ex as { audioPath?: string }).audioPath} className="mt-2" />
                               )}
                             </div>
                           ))}

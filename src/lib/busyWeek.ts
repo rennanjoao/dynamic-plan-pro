@@ -183,6 +183,10 @@ function sanitizeExercise(raw: unknown): Record<string, unknown> | null {
     const g = asStr(out.gifKey);
     if (g) out.gifKey = g; else delete out.gifKey;
   }
+  if ("audioPath" in out) {
+    const a = asStr(out.audioPath);
+    if (a) out.audioPath = a; else delete out.audioPath;
+  }
   if ("__id" in out) {
     const id = asStr(out.__id);
     if (id) out.__id = id; else delete out.__id;

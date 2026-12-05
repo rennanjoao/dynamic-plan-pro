@@ -62,6 +62,7 @@ import { ConfirmProvider } from "@/components/ConfirmProvider";
 import { ProtocolPayloadSchema, type ProtocolPayload } from "@/lib/protocolSchema";
 
 const MOB = "Respirar fundo, 3x de cada lado";
+const M = (entries: [string, string][]) => new Map(entries.map(([k, v]) => [k, { notes: v, audioPath: null, name: null, updatedAt: null }]));
 const lastToastAction = () => {
   const call = vi.mocked(toast.success).mock.calls.at(-1)!;
   return (call[1] as { action: { label: string; onClick: () => void } }).action;
@@ -76,13 +77,13 @@ beforeEach(() => {
 
 describe("regras da observação padrão", () => {
   it("acha pela chave do GIF ou pelo nome", () => {
-    const m = new Map([["mobilidade_de_quadril", "obs pelo nome"]]);
+    const m = M([["mobilidade_de_quadril", "obs pelo nome"]]);
     expect(findSavedNote(m, { name: "Mobilidade de quadril", gifKey: "outra" })).toBe("obs pelo nome");
     expect(findSavedNote(m, { name: "Outra coisa" })).toBeNull();
   });
 
   it("a obs padrão acompanha o exercício, mas obs escrita à mão nunca é mexida", () => {
-    const m = new Map([["supino_reto", "Escápulas encaixadas"], ["remada_curvada", "Puxar com o cotovelo"]]);
+    const m = M([["supino_reto", "Escápulas encaixadas"], ["remada_curvada", "Puxar com o cotovelo"]]);
     const supino = { name: "Supino reto", gifKey: "supino_reto" };
     const remada = { name: "Remada curvada", gifKey: "remada_curvada" };
     const crucifixo = { name: "Crucifixo", gifKey: "crucifixo" };
@@ -94,7 +95,7 @@ describe("regras da observação padrão", () => {
   });
 
   it("modelo de treino: só completa a obs vazia (a obs do modelo tem prioridade)", () => {
-    const m = new Map([["supino_reto", "Escápulas encaixadas"]]);
+    const m = M([["supino_reto", "Escápulas encaixadas"]]);
     const out = fillDefaultNotes([
       { name: "Supino reto", gifKey: "supino_reto", notes: "" },
       { name: "Supino reto", gifKey: "supino_reto", notes: "Obs do modelo" },
@@ -241,13 +242,30 @@ describe("construtor de treino", () => {
     expect(t.all()[1]).toMatchObject({ name: "Remada curvada", notes: "Cuidado com o ombro esquerdo" });
   });
 
-  it("ao puxar o exercício pela biblioteca, a observação salva já vem preenchida", async () => {
-    __setExerciseNotes("c1", { mob_quadril: MOB });
+  it("o áudio padrão também acompanha o exercício na troca; áudio gravado à mão fica", async () => {
+    const A1 = "11111111-1111-4111-8111-111111111111/supino.webm";
+    const A2 = "11111111-1111-4111-8111-111111111111/remada.webm";
+    __setExerciseNotes("c1", { supino_reto: { audioPath: A1 }, remada_curvada: { audioPath: A2 } });
+    const t = renderTab([
+      exRow({ name: "Supino reto", gifKey: "supino_reto", audioPath: A1 }),
+      exRow({ __id: "x2", name: "Supino reto", gifKey: "supino_reto", audioPath: "11111111-1111-4111-8111-111111111111/meu.webm" }),
+    ]);
+    const [first, second] = screen.getAllByPlaceholderText("Ex: Supino reto");
+    await pick(first, "Rem", "Remada curvada");
+    expect(t.all()[0]).toMatchObject({ name: "Remada curvada", audioPath: A2 });
+    await pick(first, "Cru", "Crucifixo");
+    expect(t.all()[0].audioPath).toBeUndefined();
+    await pick(second, "Rem", "Remada curvada");
+    expect(t.all()[1].audioPath).toBe("11111111-1111-4111-8111-111111111111/meu.webm");
+  });
+
+  it("ao puxar o exercício pela biblioteca, a observação e o áudio salvos já vêm preenchidos", async () => {
+    __setExerciseNotes("c1", { mob_quadril: { notes: MOB, audioPath: "11111111-1111-4111-8111-111111111111/mob.webm" } });
     const t = renderTab([]);
     const card = screen.getByTestId("workout-card-A");
     await userEvent.click(within(card).getByRole("button", { name: /Buscar exercício/ }));
     await userEvent.click(screen.getByText("escolher-da-biblioteca"));
-    expect(t.all().at(-1)).toMatchObject({ name: "Mobilidade de quadril", gifKey: "mob_quadril", notes: MOB });
+    expect(t.all().at(-1)).toMatchObject({ name: "Mobilidade de quadril", gifKey: "mob_quadril", notes: MOB, audioPath: "11111111-1111-4111-8111-111111111111/mob.webm" });
   });
 });
 

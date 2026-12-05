@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import WorkoutShareCard from "./WorkoutShareCard";
+import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useWorkoutSession, isSessionStale } from "@/hooks/useWorkoutSession";
 import { useAdaptiveWeightStep } from "@/hooks/useAdaptiveWeightStep";
@@ -263,7 +264,8 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
     return resolveExerciseInWeek(ex, { ...(periodization ?? {}), enabled: true, weeks }, activeWeek, day!.key, fullIdx);
   }).map((ex: any, idx: number) => {
     const sw = swapMap[`${day?.key}::${idx}`];
-    return sw ? { ...ex, name: sw.name, gifKey: sw.gifKey, swappedFrom: dayExercises[idx]?.name } : ex;
+    // Trocou o exercício: o áudio do coach era do exercício original, não toca.
+    return sw ? { ...ex, name: sw.name, gifKey: sw.gifKey, audioPath: undefined, swappedFrom: dayExercises[idx]?.name } : ex;
   });
   const exerciseNames: string[] = exercises.map((e: { name: string }) => e.name);
   const exerciseNamesKey = exerciseNames.join("|");
@@ -973,8 +975,11 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                   );
                 })}
               </div>
-              {(parsedNotes.text || parsedNotes.rawUrl) && (
+              {(parsedNotes.text || parsedNotes.rawUrl || currentEx?.audioPath) && (
                 <div className="space-y-2 pt-1 border-t border-white/5">
+                  {currentEx?.audioPath && (
+                    <ExerciseAudioPlayer path={currentEx.audioPath} label="Ouvir o coach" tone="dark" />
+                  )}
                   {parsedNotes.text && (
                     <p className="text-xs text-white/70 leading-relaxed whitespace-pre-line">{parsedNotes.text}</p>
                   )}

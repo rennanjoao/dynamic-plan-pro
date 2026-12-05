@@ -19,7 +19,7 @@ import {
 import {
   AlertTriangle, CheckCircle2, Search, Filter, Users,
   ArrowLeft, Loader2, DollarSign, User, LogOut, Activity, Sparkles, UserPlus, MessageSquareReply,
-  CalendarClock, ChevronLeft, ChevronRight, ArrowUpDown, GripVertical,
+  CalendarClock, ChevronLeft, ChevronRight, ArrowUpDown, GripVertical, BookmarkCheck,
 } from "lucide-react";
 import CoachNotificationBell from "@/components/coach/CoachNotificationBell";
 import { Input } from "@/components/ui/input";
@@ -57,6 +57,7 @@ function readSort(): StudentListSort {
   try { return localStorage.getItem(SORT_STORAGE_KEY) === "manual" ? "manual" : "priority"; } catch { return "priority"; }
 }
 import { BusyWeekManager } from "@/components/coach/busy-week/BusyWeekManager";
+import { ExerciseDefaultsDialog } from "@/components/coach/ExerciseDefaultsDialog";
 
 const ProtocolBuilder = lazyWithRetry(() => import("@/components/coach/ProtocolBuilder"));
 const CheckinFeedbackPanel = lazyWithRetry(() => import("@/components/coach/CheckinFeedbackPanel"));
@@ -109,6 +110,7 @@ function CoachDashboardInner() {
   const STUDENTS_PER_PAGE = 20;
   const [activeTab, setActiveTab] = useState<"students" | "finances" | "treinos" | "parcerias">("students");
   const [busyWeekOpen, setBusyWeekOpen] = useState(false);
+  const [defaultsOpen, setDefaultsOpen] = useState(false);
   const [treinoSearch, setTreinoSearch] = useState("");
   const qc = useQueryClient();
 
@@ -526,6 +528,18 @@ function CoachDashboardInner() {
                 <span className="block text-xs text-muted-foreground">Full Body ou Upper/Lower para semanas apertadas — monte e ative para várias alunas.</span>
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setDefaultsOpen(true)}
+              className="w-full flex items-center gap-3 rounded-xl border border-border/60 bg-card/40 px-4 py-3 text-left hover:bg-muted/40 transition"
+              data-testid="open-exercise-defaults-dashboard"
+            >
+              <BookmarkCheck className="w-5 h-5 text-primary shrink-0" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-semibold">Minhas observações e áudios padrão</span>
+                <span className="block text-xs text-muted-foreground">O que vem pronto ao adicionar cada exercício. Edite, grave o áudio e aplique aos treinos ativos.</span>
+              </span>
+            </button>
             {allStudents.length > 8 && (
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
@@ -578,6 +592,9 @@ function CoachDashboardInner() {
           </TabsContent>
         </Tabs>
 
+        {defaultsOpen && (
+          <ExerciseDefaultsDialog open={defaultsOpen} onOpenChange={setDefaultsOpen} coachId={coachId} />
+        )}
         {busyWeekOpen && (
           <BusyWeekManager open={busyWeekOpen} onOpenChange={setBusyWeekOpen} coachId={coachId} />
         )}

@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,8 @@ interface Exercise {
   is_mobility?: boolean;
   /** Chave de match direto na biblioteca de gifs (lib/exerciseLibrary). */
   gifKey?: string;
+  /** Áudio do coach (bucket exercise-audio). */
+  audioPath?: string;
 }
 interface WorkoutDay {
   key: string;
@@ -410,6 +413,7 @@ function ExerciseRow({
           {exercise.notes}
         </p>
       )}
+      {exercise.audioPath && !editMode && <ExerciseAudioPlayer path={exercise.audioPath} className="mt-2" />}
     </div>
   );
 }
