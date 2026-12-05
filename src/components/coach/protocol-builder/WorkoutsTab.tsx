@@ -2,7 +2,7 @@
  * WorkoutsTab.tsx — aba "Treinos" do ProtocolBuilder.
  */
 import { WorkoutDurationChip } from "./WorkoutDurationChip";
-import React, { useEffect, useRef, useState } from "react";
+import React, { Fragment, useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   Plus, Trash2, ChevronDown, CheckCircle2, GripVertical,
-  StretchHorizontal, Dumbbell, Library, CopyPlus, BookmarkCheck,
+  StretchHorizontal, Dumbbell, Library, CopyPlus, BookmarkCheck, Link2, Unlink2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ExercisePickerInput } from "@/components/coach/ExercisePickerInput";
@@ -25,6 +25,7 @@ import WorkoutPeriodizationEditor from "../WorkoutPeriodizationEditor";
 import { WeeklyVolumeDashboard } from "./WeeklyVolumeDashboard";
 import { ProtocolPayload, makeEmptyExercise, isMobilityExercise, isLegacyMobilityExercise } from "@/lib/protocolSchema";
 import { applyDayExercisesChange, buildExercisesWithLibraryAdditions } from "@/lib/workoutExerciseOps";
+import { groupInfoAt, groupLabel, linkWithNext, newGroupId, unlinkGroup } from "@/lib/exerciseGroups";
 import { duplicateWorkoutDay, nextWorkoutKey } from "@/lib/workoutDayOps";
 import { normalizeCarb, cycleCarb, DAY_KEYS } from "@/lib/weekCycle";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -164,6 +165,16 @@ export function WorkoutsTab({
     if (notes !== null) patch.notes = notes;
     if (audio !== null) patch.audioPath = audio || undefined;
     if (Object.keys(patch).length) updEx(di, ei, patch);
+  };
+  // Bi-set: junta com o próximo de força / desfaz / cria dois exercícios já ligados.
+  const linkNext = (di: number, si: number) =>
+    setPayload(applyDayExercisesChange(payload, di, linkWithNext(payload.workouts[di].exercises, si)));
+  const unlink = (di: number, groupId: string) =>
+    setPayload(applyDayExercisesChange(payload, di, unlinkGroup(payload.workouts[di].exercises, groupId)));
+  const addBiset = (di: number) => {
+    const gid = newGroupId();
+    const pair = [{ ...makeEmptyExercise(), groupId: gid }, { ...makeEmptyExercise(), groupId: gid }];
+    setPayload(applyDayExercisesChange(payload, di, buildExercisesWithLibraryAdditions(payload.workouts[di].exercises, pair)));
   };
   const removeExerciseAt = (di: number, ei: number) => {
     const nextExercises = payload.workouts[di].exercises.filter((_, i) => i !== ei);
@@ -604,11 +615,37 @@ export function WorkoutsTab({
               const rowId = (ex as any).__id ?? `${day.key}-${ei}`;
               const subs = ((ex as any).allowed_substitutes ?? []) as string[];
               const showObs = !!ex.notes || !!(ex as { audioPath?: string }).audioPath || !!obsOpen[rowId];
+              const strengthExs = strengthList.map((s) => s.ex as { groupId?: string });
+              const group = groupInfoAt(strengthExs, si);
+              const nextGroup = groupInfoAt(strengthExs, si + 1);
+              // Dá para juntar com o próximo se existir e se não for já do mesmo grupo (até 4).
+              const canLinkNext = si < strengthList.length - 1
+                && !(group && nextGroup && group.groupId === nextGroup.groupId)
+                && (group?.size ?? 1) + (nextGroup?.size ?? 1) <= 4;
               return (
+              <Fragment key={rowId}>
+              {group?.pos === 0 && (
+                <div className="flex items-center gap-2 rounded-t-lg border border-b-0 border-primary/40 bg-primary/10 px-2 py-1 md:mt-1" data-testid="biset-header">
+                  <Link2 className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-primary">{groupLabel(group.size)}</span>
+                  <span className="text-[11px] text-muted-foreground truncate">em sequência, sem descanso entre eles · descanso depois do último</span>
+                  <button
+                    type="button"
+                    onClick={() => unlink(di, group.groupId)}
+                    className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+                    data-testid="biset-unlink"
+                  >
+                    <Unlink2 className="w-3 h-3" aria-hidden="true" /> Separar
+                  </button>
+                </div>
+              )}
               <SortableExerciseRow
-                key={rowId}
                 id={rowId}
-                className="rounded-lg md:rounded-none border md:border-0 border-border/40 p-2 md:p-0 grid grid-cols-[auto_1fr_auto] gap-x-1.5 gap-y-1.5 items-center md:grid-cols-[auto_1.8fr_0.7fr_0.6fr_0.6fr_0.6fr_1fr_auto]"
+                className={cn(
+                  "rounded-lg md:rounded-none border md:border-0 border-border/40 p-2 md:p-0 grid grid-cols-[auto_1fr_auto] gap-x-1.5 gap-y-1.5 items-center md:grid-cols-[auto_1.8fr_0.7fr_0.6fr_0.6fr_0.6fr_1fr_auto]",
+                  group && "rounded-none border-x border-primary/40 md:border-x md:px-1.5 md:py-1 bg-primary/[0.03]",
+                  group && group.pos === group.size - 1 && "rounded-b-lg border-b md:border-b md:mb-1",
+                )}
               >
               {({ attributes, listeners }) => (<>
                 <button
@@ -657,9 +694,11 @@ export function WorkoutsTab({
                     canMoveUp={si > 0}
                     canMoveDown={si < strengthList.length - 1}
                     onAlternatives={() => setTimeout(() => setAltOpen(rowId), 0)}
-                    onToMobility={() => { updEx(di, ei, { is_mobility: true }); setMobOpen((s) => ({ ...s, [di]: true })); }}
+                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
                     onMove={(dir) => swapStrength(di, strengthList, si, dir)}
                     onDelete={() => removeExerciseAt(di, ei)}
+                    onLinkNext={canLinkNext ? () => linkNext(di, si) : undefined}
+                    onUnlink={group ? () => unlink(di, group.groupId) : undefined}
                   />
                 </div>
 
@@ -671,7 +710,7 @@ export function WorkoutsTab({
                         key={field}
                         field={field}
                         value={v.value}
-                        placeholder={v.placeholder}
+                        placeholder={field === "rest" && group && group.pos < group.size - 1 && !v.value ? "sem" : v.placeholder}
                         exception={v.exception}
                         mixed={v.mixed}
                         weekHint={v.weekHint}
@@ -709,9 +748,11 @@ export function WorkoutsTab({
                     canMoveUp={si > 0}
                     canMoveDown={si < strengthList.length - 1}
                     onAlternatives={() => setTimeout(() => setAltOpen(rowId), 0)}
-                    onToMobility={() => { updEx(di, ei, { is_mobility: true }); setMobOpen((s) => ({ ...s, [di]: true })); }}
+                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
                     onMove={(dir) => swapStrength(di, strengthList, si, dir)}
                     onDelete={() => removeExerciseAt(di, ei)}
+                    onLinkNext={canLinkNext ? () => linkNext(di, si) : undefined}
+                    onUnlink={group ? () => unlink(di, group.groupId) : undefined}
                   />
                 </div>
 
@@ -727,6 +768,7 @@ export function WorkoutsTab({
                 )}
               </>)}
               </SortableExerciseRow>
+              </Fragment>
               );
             })}
               </SortableContext>
@@ -734,6 +776,7 @@ export function WorkoutsTab({
 
             <div className="flex flex-wrap gap-2 mt-1">
               <Button size="sm" variant="outline" onClick={() => setPayload(applyDayExercisesChange(payload, di, [...day.exercises, makeEmptyExercise()]))} className="h-7 text-xs"><Plus className="w-3 h-3 mr-1" /> Exercício</Button>
+              <Button size="sm" variant="outline" onClick={() => addBiset(di)} className="h-7 text-xs" title="Dois exercícios feitos em sequência, sem descanso entre eles" data-testid="add-biset"><Link2 className="w-3 h-3 mr-1" /> Bi-set</Button>
               <Button size="sm" variant="outline" onClick={() => setLibraryDayIndex(di)} className="h-7 text-xs border-primary/40 text-primary hover:bg-primary/10"><Library className="w-3 h-3 mr-1" /> Buscar exercício</Button>
               <Button
                 size="sm"

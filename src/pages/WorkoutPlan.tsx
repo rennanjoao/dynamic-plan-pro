@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from "react";
+import { Fragment, useState, useEffect, useMemo } from "react";
+import { cn } from "@/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -15,6 +16,8 @@ import ProtocolQuestionButton from "@/components/student/ProtocolQuestionButton"
 import WorkoutPeriodizationView from "@/components/student/WorkoutPeriodizationView";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
+import { groupInfoAt } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
 import WorkoutMode from "@/components/student/WorkoutMode";
 import WorkoutHistory from "@/components/student/WorkoutHistory";
@@ -393,22 +396,29 @@ export default function WorkoutPlan() {
           <AccordionContent className="px-4 pb-4 border-t border-border/40">
             <MobilityBlock exercises={Array.isArray(day.exercises) ? day.exercises : []} />
             <div className="space-y-4 mt-4">
-              {Array.isArray(day.exercises) && day.exercises
-                .map((raw, fullIdx) => ({ raw, fullIdx }))
-                .filter(({ raw }) => !isMobilityExercise(raw as never))
-                .map(({ raw, fullIdx }, idx) => {
-                // Mesma regra do Modo Treino: exceção da semana > semana > exercício.
-                const ex = periodizationEnabled
+              {(() => {
+                const strengthRows = (Array.isArray(day.exercises) ? day.exercises : [])
+                  .map((raw, fullIdx) => ({ raw, fullIdx }))
+                  .filter(({ raw }) => !isMobilityExercise(raw as never));
+                const resolved = strengthRows.map(({ raw, fullIdx }) => (periodizationEnabled
                   ? resolveExerciseInWeek(raw, { ...(effectivePeriodization ?? {}), enabled: true, weeks }, currentWeek, day.key, fullIdx)
-                  : raw;
+                  : raw));
+                const groupList = strengthRows.map(({ raw }) => raw as { groupId?: string });
+                return strengthRows.map((_, idx) => {
+                // Mesma regra do Modo Treino: exceção da semana > semana > exercício.
+                const ex = resolved[idx];
+                // Bi-set: os cards ficam juntos; descanso só no último.
+                const group = groupInfoAt(groupList, idx);
+                const groupRest = group ? resolved[group.end]?.rest : null;
                 return (
+                <Fragment key={idx}>
+                {group?.pos === 0 && <ExerciseGroupHeader size={group.size} rest={groupRest} />}
                 <div
-                  key={idx}
                   id={`workout-${day.key}-exercise-${slug(ex.name)}`}
-                  className="bg-background border border-border/50 rounded-lg p-3"
+                  className={cn("bg-background border border-border/50 rounded-lg p-3", groupCardClass(group))}
                 >
                   <h4 className="font-bold text-sm text-primary mb-2 flex items-start gap-2">
-                    <span className="mt-0.5">•</span>
+                    <GroupBadge group={group} />
                     <ExerciseNameButton name={ex.name} gifKey={ex.gifKey} withThumb />
                   </h4>
 
@@ -419,7 +429,7 @@ export default function WorkoutPlan() {
                     const vSets = ex.sets;
                     const vReps = ex.reps;
                     const vCadence = ex.cadence;
-                    const vRest = ex.rest;
+                    const vRest = group && group.pos < group.size - 1 ? "sem" : ex.rest;
                     return (
                       <>
                         {wm && (
@@ -466,8 +476,10 @@ export default function WorkoutPlan() {
                     <ExerciseAudioPlayer path={(ex as { audioPath?: string }).audioPath} className="mt-2" />
                   )}
                 </div>
+                </Fragment>
               );
-              })}
+              });
+              })()}
             </div>
             {Array.isArray(safePayload?.cardio) &&
               safePayload.cardio.filter(

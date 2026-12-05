@@ -15,6 +15,7 @@ import { useRef, useState } from "react";
 import {
   Activity, ArrowDown, ArrowUp, ArrowUpDown, Copy, MoreHorizontal, Plus,
   Repeat2, StretchHorizontal, Trash2,
+  Link2, Unlink2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -257,6 +258,8 @@ export function ExerciseMenu({
   onToMobility,
   onMove,
   onDelete,
+  onLinkNext,
+  onUnlink,
 }: {
   name: string;
   substitutesCount: number;
@@ -266,6 +269,10 @@ export function ExerciseMenu({
   onToMobility: () => void;
   onMove: (dir: "up" | "down") => void;
   onDelete: () => void;
+  /** Juntar com o próximo exercício de força em bi-set (ausente = não dá). */
+  onLinkNext?: () => void;
+  /** Desfazer o bi-set deste exercício (ausente = não está em bi-set). */
+  onUnlink?: () => void;
 }) {
   const openingAlternatives = useRef(false);
   return (
@@ -285,6 +292,17 @@ export function ExerciseMenu({
         <DropdownMenuItem onClick={onToMobility}><StretchHorizontal className="w-4 h-4 mr-2" /> Mover para mobilidade</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onMove("up")} disabled={!canMoveUp}><ArrowUp className="w-4 h-4 mr-2" /> Subir</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onMove("down")} disabled={!canMoveDown}><ArrowDown className="w-4 h-4 mr-2" /> Descer</DropdownMenuItem>
+        {(onLinkNext || onUnlink) && <DropdownMenuSeparator />}
+        {onLinkNext && (
+          <DropdownMenuItem onClick={onLinkNext} data-testid="exercise-link-next">
+            <Link2 className="w-4 h-4 mr-2" /> Juntar com o próximo (bi-set)
+          </DropdownMenuItem>
+        )}
+        {onUnlink && (
+          <DropdownMenuItem onClick={onUnlink} data-testid="exercise-unlink">
+            <Unlink2 className="w-4 h-4 mr-2" /> Separar do bi-set
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onDelete} className="text-destructive focus:text-destructive" data-testid="exercise-delete">
           <Trash2 className="w-4 h-4 mr-2" /> Excluir exercício

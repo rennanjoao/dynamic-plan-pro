@@ -42,6 +42,9 @@ export const ExerciseSchema = z.object({
   // Áudio do coach para este exercício: caminho no bucket privado
   // `exercise-audio` (<coach_id>/<arquivo>). O aluno ouve no card do exercício.
   audioPath: z.string().optional(),
+  // Bi-set/tri-set: exercícios de força vizinhos com o mesmo groupId são
+  // feitos em sequência, sem descanso entre eles (src/lib/exerciseGroups.ts).
+  groupId: z.string().optional(),
   // Substitutos permitidos pelo coach (exercise_key da exercise_library).
   // Opcional e vazio por padrão: quando vazio, o aluno mantém o comportamento
   // atual de troca livre por grupo muscular no Modo Treino.
