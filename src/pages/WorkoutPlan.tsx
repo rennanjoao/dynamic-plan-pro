@@ -13,6 +13,7 @@ import { ProtocolPayloadSchema, isMobilityExercise } from "@/lib/protocolSchema"
 import { ExerciseNameButton } from "@/components/shared/ExerciseNameButton";
 import ProtocolQuestionButton from "@/components/student/ProtocolQuestionButton";
 import WorkoutPeriodizationView from "@/components/student/WorkoutPeriodizationView";
+import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import WorkoutMode from "@/components/student/WorkoutMode";
 import WorkoutHistory from "@/components/student/WorkoutHistory";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -459,6 +460,9 @@ export default function WorkoutPlan() {
                     <p className="text-xs text-muted-foreground mt-2 italic bg-muted/30 p-2 rounded border-l-2 border-primary/50">
                       {ex.notes}
                     </p>
+                  )}
+                  {(ex as { audioPath?: string }).audioPath && (
+                    <ExerciseAudioPlayer path={(ex as { audioPath?: string }).audioPath} className="mt-2" />
                   )}
                 </div>
               );

@@ -17,18 +17,22 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { EXERCISE_NOTE_MAX, findSavedNote, useExerciseNotes, useSaveExerciseNote } from "@/hooks/useExerciseNotes";
+import { ExerciseAudioControl } from "./ExerciseAudioControl";
 
 const SCOPE = "vem pronta ao adicionar este exercício para qualquer aluno (só novos treinos)";
 const short = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function ExerciseNoteInput({
-  coachId, exercise, value, onChange, className,
+  coachId, exercise, value, onChange, className, audioPath, onAudioChange,
 }: {
   coachId: string | null;
   exercise: { name?: string | null; gifKey?: string | null };
   value: string;
   onChange: (v: string) => void;
   className?: string;
+  /** Áudio do exercício (microfone dentro do campo). Sem onAudioChange, sem microfone. */
+  audioPath?: string | null;
+  onAudioChange?: (path: string | null) => void;
 }) {
   const { data: notes } = useExerciseNotes(coachId);
   const save = useSaveExerciseNote(coachId);
@@ -38,6 +42,7 @@ export function ExerciseNoteInput({
   const isDefault = !!saved && saved === text;
   const differs = !!saved && !!text && saved !== text;
   const showButton = !!coachId && !!name && (!!text || !!saved);
+  const showAudio = !!coachId && !!name && !!onAudioChange;
 
   const persist = (next: string | null, previous: string | null, done: string) => {
     if (next && next.length > EXERCISE_NOTE_MAX) {
@@ -66,8 +71,17 @@ export function ExerciseNoteInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={saved && !text ? "Obs (há uma padrão)" : "Obs"}
         aria-label="Observação"
-        className={cn("h-8 text-base md:text-sm min-w-0", showButton && "pr-9")}
+        className={cn("h-8 text-base md:text-sm min-w-0", showButton && showAudio ? "pr-16" : (showButton || showAudio) && "pr-9")}
       />
+      {showAudio && (
+        <ExerciseAudioControl
+          coachId={coachId}
+          exercise={exercise}
+          audioPath={audioPath}
+          onChange={onAudioChange!}
+          className={cn("absolute top-1/2 -translate-y-1/2", showButton ? "right-8" : "right-0.5")}
+        />
+      )}
       {showButton && (differs ? (
         <DropdownMenu>
           <DropdownMenuTrigger

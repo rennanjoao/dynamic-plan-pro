@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { useExerciseGif } from "@/hooks/useExerciseGif";
 import { ExerciseGifDialog } from "@/components/shared/ExerciseGifDialog";
 import { Maximize2 } from "lucide-react";
+import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 
 export function MobilityExerciseRow({ ex }: { ex: any }) {
   const gif = useExerciseGif(ex?.name, ex?.gifKey);
@@ -51,6 +52,7 @@ export function MobilityExerciseRow({ ex }: { ex: any }) {
           {ex.reps && <Badge variant="secondary" className="text-[11px]">{ex.reps}</Badge>}
         </div>
         {ex.notes && <p className="text-[11px] text-muted-foreground italic mt-1.5">{ex.notes}</p>}
+        {ex.audioPath && <ExerciseAudioPlayer path={ex.audioPath} label="Ouvir orientação" tone="compact" className="mt-1.5" />}
       </div>
       <ExerciseGifDialog open={open} onOpenChange={setOpen} gifUrl={gif} exerciseName={ex?.name} />
     </div>

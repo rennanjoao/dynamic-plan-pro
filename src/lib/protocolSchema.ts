@@ -39,6 +39,9 @@ export const ExerciseSchema = z.object({
   // seleciona o exercício via combobox. Protocolos antigos não têm este campo
   // e continuam funcionando pelo fallback de matching por nome.
   gifKey: z.string().optional(),
+  // Áudio do coach para este exercício: caminho no bucket privado
+  // `exercise-audio` (<coach_id>/<arquivo>). O aluno ouve no card do exercício.
+  audioPath: z.string().optional(),
   // Substitutos permitidos pelo coach (exercise_key da exercise_library).
   // Opcional e vazio por padrão: quando vazio, o aluno mantém o comportamento
   // atual de troca livre por grupo muscular no Modo Treino.
