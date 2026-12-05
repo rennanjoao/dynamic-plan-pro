@@ -14,6 +14,8 @@ import { ExerciseNameButton } from "@/components/shared/ExerciseNameButton";
 import ProtocolQuestionButton from "@/components/student/ProtocolQuestionButton";
 import WorkoutPeriodizationView from "@/components/student/WorkoutPeriodizationView";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
+import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { formatCadence } from "@/lib/cadence";
 import WorkoutMode from "@/components/student/WorkoutMode";
 import WorkoutHistory from "@/components/student/WorkoutHistory";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -47,7 +49,6 @@ const WEEKDAYS_LABEL: Record<string, string> = {
 
 const TERM_INFO: Record<string, { label: string; desc: string }> = {
   reps:    { label: "Repetições", desc: "Quantidade de vezes que executa o movimento em cada série." },
-  cadence: { label: "Cadência",   desc: "Velocidade de execução. Ex: 3-1-2 = 3s descendo, 1s pausa, 2s subindo." },
   rest:    { label: "Descanso",   desc: "Tempo de recuperação entre séries. Respeite para manter qualidade." },
 };
 
@@ -440,9 +441,9 @@ export default function WorkoutPlan() {
                           {vCadence && (
                             <div className="bg-muted/50 p-2 rounded text-center">
                               <p className="text-[11px] text-muted-foreground uppercase flex items-center justify-center gap-1">
-                                Cadência <InfoPopover termKey="cadence" />
+                                Cadência <CadenceInfoButton value={vCadence} />
                               </p>
-                              <p className="font-semibold text-sm">{vCadence}</p>
+                              <p className="font-semibold text-sm tabular-nums tracking-wider">{formatCadence(vCadence)}</p>
                             </div>
                           )}
                           <div className="bg-muted/50 p-2 rounded text-center">

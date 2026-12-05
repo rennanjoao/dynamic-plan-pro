@@ -4,7 +4,11 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { formatCadence } from "@/lib/cadence";
 import type { WeekMeta } from "@/lib/periodizationDefaults";
+
+const RX_LABEL = { sets: "Séries", reps: "Reps", rest: "Descanso", cadence: "Cadência" } as const;
 
 interface CompactWeekSelectorProps {
   isPeriodizationOn: boolean;
@@ -76,10 +80,15 @@ export function CompactWeekSelector({
               ))}
             </div>
             <div className="grid grid-cols-4 gap-2 px-1 pt-2 border-t border-white/10">
-              {["sets", "reps", "rest", "cadence"].map((k) => (
+              {(["sets", "reps", "rest", "cadence"] as const).map((k) => (
                 <div key={k} className="text-center">
-                  <p className="text-[11px] uppercase text-white/40 font-bold">{k}</p>
-                  <p className="text-[11px] font-bold text-white mt-1">{(currentWeek as any)[k] || "—"}</p>
+                  <p className="text-[11px] uppercase text-white/40 font-bold flex items-center justify-center gap-1">
+                    {RX_LABEL[k]}
+                    {k === "cadence" && currentWeek?.cadence && <CadenceInfoButton value={currentWeek.cadence} className="text-white/50" />}
+                  </p>
+                  <p className={`text-[11px] font-bold text-white mt-1 ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
+                    {(k === "cadence" ? formatCadence(currentWeek?.cadence) : currentWeek?.[k]) || "—"}
+                  </p>
                 </div>
               ))}
             </div>

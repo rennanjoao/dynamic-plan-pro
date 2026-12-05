@@ -34,6 +34,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import WorkoutShareCard from "./WorkoutShareCard";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
+import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { formatCadence } from "@/lib/cadence";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useWorkoutSession, isSessionStale } from "@/hooks/useWorkoutSession";
 import { useAdaptiveWeightStep } from "@/hooks/useAdaptiveWeightStep";
@@ -929,6 +931,12 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                 <div className="flex-1">
                   <h2 className="text-xl font-black leading-tight uppercase italic">{currentEx.name}</h2>
                   <p className="text-[11px] text-white/60 font-bold uppercase tracking-[0.2em] mt-1">{currentEx.sets} · {currentEx.reps} · {currentEx.rest}</p>
+                  {currentEx.cadence && (
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-white/60" data-testid="workout-mode-cadence">
+                      Cadência <span className="text-primary tabular-nums">{formatCadence(currentEx.cadence)}</span>
+                      <CadenceInfoButton value={currentEx.cadence} side="bottom" className="text-white/60" />
+                    </p>
+                  )}
                   {currentEx.swappedFrom && (
                     <p className="text-[11px] text-amber-400 mt-1">Substituindo: {currentEx.swappedFrom}</p>
                   )}

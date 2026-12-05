@@ -1,5 +1,7 @@
 import { useState, useMemo } from "react";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
+import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { formatCadence } from "@/lib/cadence";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -231,8 +233,9 @@ export default function WorkoutPeriodizationView({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 p-3 rounded-xl border border-primary/30 bg-primary/5">
             {(["sets", "reps", "rest", "cadence"] as const).map((k) => (
               <div key={k} className="text-center">
-                <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+                <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-1 flex items-center justify-center gap-1">
                   {k === "sets" ? "Séries" : k === "reps" ? "Reps" : k === "rest" ? "Descanso" : "Cadência"}
+                  {k === "cadence" && !editMode && currentWeek.cadence && <CadenceInfoButton value={currentWeek.cadence} />}
                 </p>
                 {editMode ? (
                   <Input
@@ -241,7 +244,9 @@ export default function WorkoutPeriodizationView({
                     className="h-8 text-xs text-center"
                   />
                 ) : (
-                  <p className="font-semibold text-sm text-foreground">{currentWeek[k]}</p>
+                  <p className={`font-semibold text-sm text-foreground ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
+                    {k === "cadence" ? formatCadence(currentWeek[k]) : currentWeek[k]}
+                  </p>
                 )}
               </div>
             ))}
@@ -393,8 +398,9 @@ function ExerciseRow({
       <div className="grid grid-cols-4 gap-2">
         {(["sets", "reps", "cadence", "rest"] as const).map((k) => (
           <div key={k} className="bg-muted/50 p-2 rounded text-center">
-            <p className="text-[11px] text-muted-foreground uppercase">
+            <p className="text-[11px] text-muted-foreground uppercase flex items-center justify-center gap-1">
               {k === "sets" ? "Séries" : k === "reps" ? "Reps" : k === "cadence" ? "Cadência" : "Descanso"}
+              {k === "cadence" && !editMode && exercise.cadence && <CadenceInfoButton value={exercise.cadence} />}
             </p>
             {editMode ? (
               <Input
@@ -403,7 +409,9 @@ function ExerciseRow({
                 className="h-7 text-xs text-center mt-1"
               />
             ) : (
-              <p className="font-semibold text-sm">{(exercise as any)[k] || "-"}</p>
+              <p className={`font-semibold text-sm ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
+                {(k === "cadence" ? formatCadence(exercise.cadence) : (exercise as any)[k]) || "-"}
+              </p>
             )}
           </div>
         ))}
