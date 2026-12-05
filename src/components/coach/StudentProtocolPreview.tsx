@@ -3,6 +3,8 @@
  * Permite ao coach visualizar o protocolo exatamente como o aluno veria,
  * usando os dados atuais do payload (mesmo sem salvar).
  */
+import { Fragment } from "react";
+import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +15,10 @@ import type { ProtocolPayload } from "@/lib/protocolSchema";
 import { WEEKDAYS, isMobilityExercise } from "@/lib/protocolSchema";
 import { MobilityExerciseRow } from "@/components/student/MobilityExerciseRow";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
+import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
+import { groupInfoAt } from "@/lib/exerciseGroups";
+import { formatCadence } from "@/lib/cadence";
 import { Private } from "@/components/coach/PrivacyMode";
 
 export type PreviewSection = "macros" | "guidelines" | "workouts" | "diet" | "cycle";
@@ -122,13 +128,14 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                           </div>
                         )}
                         <div className="space-y-3 mt-3">
-                          {dayStrength.map((ex, idx) => (
-                            <div
-                              key={idx}
-                              className="bg-background border border-border/50 rounded-lg p-3"
-                            >
-                              <h4 className="font-bold text-sm text-primary mb-2">
-                                • {ex.name || "Exercício"}
+                          {dayStrength.map((ex, idx) => {
+                            const group = groupInfoAt(dayStrength as Array<{ groupId?: string }>, idx);
+                            return (
+                            <Fragment key={idx}>
+                            {group?.pos === 0 && <ExerciseGroupHeader size={group.size} rest={dayStrength[group.end]?.rest} />}
+                            <div className={cn("bg-background border border-border/50 rounded-lg p-3", groupCardClass(group))}>
+                              <h4 className="font-bold text-sm text-primary mb-2 flex items-start gap-2">
+                                <GroupBadge group={group} /> {ex.name || "Exercício"}
                               </h4>
                               <div className="grid grid-cols-3 gap-2">
                                 <div className="bg-muted/50 p-2 rounded text-center">
@@ -141,13 +148,13 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                                 </div>
                                 <div className="bg-muted/50 p-2 rounded text-center">
                                   <p className="text-[10px] text-muted-foreground uppercase">Descanso</p>
-                                  <p className="font-semibold text-sm">{ex.rest || "-"}</p>
+                                  <p className="font-semibold text-sm">{(group && group.pos < group.size - 1 ? "sem" : ex.rest) || "-"}</p>
                                 </div>
                               </div>
                               {ex.cadence && (
                                 <div className="bg-muted/50 p-2 rounded text-center mt-2">
-                                  <p className="text-[10px] text-muted-foreground uppercase">Cadência</p>
-                                  <p className="font-semibold text-sm">{ex.cadence}</p>
+                                  <p className="text-[10px] text-muted-foreground uppercase flex items-center justify-center gap-1">Cadência <CadenceInfoButton value={ex.cadence} /></p>
+                                  <p className="font-semibold text-sm tabular-nums tracking-wider">{formatCadence(ex.cadence)}</p>
                                 </div>
                               )}
                               {ex.notes && (
@@ -159,7 +166,9 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                                 <ExerciseAudioPlayer path={(ex as { audioPath?: string }).audioPath} className="mt-2" />
                               )}
                             </div>
-                          ))}
+                            </Fragment>
+                            );
+                          })}
 
                           {dayCardio.length > 0 && (
                             <div className="mt-3 pt-3 border-t border-border/40 space-y-2">

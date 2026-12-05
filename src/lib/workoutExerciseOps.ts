@@ -19,6 +19,7 @@
  */
 import type { ProtocolPayload } from "./protocolSchema";
 import { isMobilityExercise } from "./protocolSchema";
+import { normalizeExerciseGroups } from "@/lib/exerciseGroups";
 
 type AnyExercise = { __id?: string; [k: string]: unknown };
 type Periodization = ProtocolPayload["periodization"];
@@ -123,6 +124,8 @@ export function applyDayExercisesChange(
 ): ProtocolPayload {
   const day = payload.workouts[dayIndex];
   if (!day) return payload;
+  // Bi-set que perdeu o parceiro (apagado, arrastado, virou mobilidade) deixa de ser bi-set.
+  newExercises = normalizeExerciseGroups(newExercises as Array<AnyExercise & { groupId?: string }>);
   const indexMap = computeExerciseIndexRemap(day.exercises as AnyExercise[], newExercises);
   const nextWorkouts = [...payload.workouts];
   nextWorkouts[dayIndex] = { ...day, exercises: newExercises as ProtocolPayload["workouts"][number]["exercises"] };

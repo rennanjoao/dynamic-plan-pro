@@ -42,6 +42,9 @@ export const ExerciseSchema = z.object({
   // Áudio do coach para este exercício: caminho no bucket privado
   // `exercise-audio` (<coach_id>/<arquivo>). O aluno ouve no card do exercício.
   audioPath: z.string().optional(),
+  // Bi-set/tri-set: exercícios de força vizinhos com o mesmo groupId são
+  // feitos em sequência, sem descanso entre eles (src/lib/exerciseGroups.ts).
+  groupId: z.string().optional(),
   // Substitutos permitidos pelo coach (exercise_key da exercise_library).
   // Opcional e vazio por padrão: quando vazio, o aluno mantém o comportamento
   // atual de troca livre por grupo muscular no Modo Treino.
@@ -155,10 +158,10 @@ export const ExerciseOverrideSchema = z.object({
 export const PeriodizationSchema = z.object({
   enabled: z.boolean().default(false),
   weeks: z.array(WeekMetaSchema).length(4).default([
-    { label: "Semana 1 — Carga Máxima",             sets: "4 a 5 séries", reps: "5 a 8 reps",   rest: "2 min",      cadence: "1s conc / 2s exc" },
-    { label: "Semana 2 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: "1s conc / 1-2s exc" },
-    { label: "Semana 3 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: "1s conc / 1-2s exc" },
-    { label: "Semana 4 — Estresse Metabólico",     sets: "2 a 4 séries", reps: "15 a 20 reps", rest: "30s a 45s",  cadence: "1s conc / 1s exc" },
+    { label: "Semana 1 — Carga Máxima",             sets: "4 a 5 séries", reps: "5 a 8 reps",   rest: "2 min",      cadence: "2010" },
+    { label: "Semana 2 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: "2010" },
+    { label: "Semana 3 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: "2010" },
+    { label: "Semana 4 — Estresse Metabólico",     sets: "2 a 4 séries", reps: "15 a 20 reps", rest: "30s a 45s",  cadence: "1010" },
   ]),
   // Chave externa: índice da semana (0..3). A chave interna posicional é
   // mantida para compatibilidade, mas `exerciseId` é a fonte primária.

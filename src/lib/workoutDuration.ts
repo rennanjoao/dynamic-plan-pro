@@ -18,6 +18,7 @@
 import { parseRestTime } from "@/lib/timeParser";
 import { isMobilityExercise } from "@/lib/protocolSchema";
 import { resolveExerciseInWeek, type PeriodizationLike } from "@/lib/prescriptionResolve";
+import { groupInfoAt } from "@/lib/exerciseGroups";
 
 export type ExerciseLoad = "heavy" | "compound" | "isolation" | "mobility";
 
@@ -30,6 +31,7 @@ interface ExLike {
   notes?: string;
   is_mobility?: boolean;
   __id?: string;
+  groupId?: string;
 }
 
 const norm = (s: unknown) =>
@@ -116,7 +118,8 @@ export interface ExerciseEstimate {
   maxSeconds: number;
 }
 
-export function estimateExercise(ex: ExLike): ExerciseEstimate {
+/** `noRest`: exercício do meio de um bi-set (vai direto para o próximo, sem descanso). */
+export function estimateExercise(ex: ExLike, noRest = false): ExerciseEstimate {
   const load = classifyExercise(ex);
   const text = norm(`${ex.reps ?? ""} ${ex.notes ?? ""} ${ex.sets ?? ""}`);
   const [sLo, sHi] = parseRange(ex.sets, load === "mobility" ? 1 : DEFAULT_SETS, 20);
@@ -126,7 +129,8 @@ export function estimateExercise(ex: ExLike): ExerciseEstimate {
   let [rLo, rHi] = restParsed.length
     ? [restParsed[0], restParsed[restParsed.length - 1]]
     : [DEFAULT_REST_SECONDS[load], DEFAULT_REST_SECONDS[load]];
-  if (/bi[\s-]?set|superset|super[\s-]?serie|conjugad|tri[\s-]?set/.test(text)) { rLo /= 2; rHi /= 2; }
+  if (noRest) { rLo = 0; rHi = 0; }
+  else if (/bi[\s-]?set|superset|super[\s-]?serie|conjugad|tri[\s-]?set/.test(text)) { rLo /= 2; rHi /= 2; }
   const extraPerSet = (/drop/.test(text) ? 25 : 0) + (/rest[\s-]?pause|pausa[\s-]?descanso/.test(text) ? 30 : 0);
   // Cada série: pegar/ajustar (~5s) + execução + extra da técnica; descanso depois de cada série
   // (o da última vira a troca para o próximo exercício).
@@ -148,7 +152,11 @@ export function estimateWorkout(exercises: ExLike[]): WorkoutEstimate {
   const valid = exercises.filter((e) => norm(e.name));
   let lo = 0;
   let hi = 0;
-  valid.forEach((e) => { const r = estimateExercise(e); lo += r.minSeconds; hi += r.maxSeconds; });
+  valid.forEach((e, i) => {
+    const g = groupInfoAt(valid, i);
+    const r = estimateExercise(e, !!g && g.pos < g.size - 1);
+    lo += r.minSeconds; hi += r.maxSeconds;
+  });
   const minMinutes = Math.round(lo / 60);
   const maxMinutes = Math.round(hi / 60);
   return { minMinutes, maxMinutes, avgMinutes: valid.length ? round5((lo + hi) / 2 / 60) : 0, exercises: valid.length };

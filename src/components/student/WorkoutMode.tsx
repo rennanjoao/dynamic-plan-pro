@@ -26,6 +26,7 @@ import {
   Loader2,
   Video,
   ArrowUpDown,
+  Link2,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import WorkoutShareCard from "./WorkoutShareCard";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
+import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { groupInfoAt, groupLabel, nextAfterRest, nextAfterSet } from "@/lib/exerciseGroups";
+import { formatCadence } from "@/lib/cadence";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useWorkoutSession, isSessionStale } from "@/hooks/useWorkoutSession";
 import { useAdaptiveWeightStep } from "@/hooks/useAdaptiveWeightStep";
@@ -273,6 +277,12 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
 
   const currentEx = exercises[currentExIdx];
   const currentExKey = `${day?.key}::${currentExIdx}`;
+  // Bi-set: o aluno faz os exercícios do grupo em sequência e descansa no fim.
+  const currentGroup = groupInfoAt(dayExercises as Array<{ groupId?: string }>, currentExIdx);
+  const hasSetsLeftAt = (i: number, currentOverride?: LocalSetData[]): boolean => {
+    const sets = i === currentExIdx && currentOverride ? currentOverride : setDataMap[`${day?.key}::${i}`] ?? [];
+    return countDoneSets(sets) < parseSetsMax(exercises[i]?.sets);
+  };
   const gifUrl = useExerciseGif(currentEx?.name, currentEx?.gifKey);
   const setsMax = parseSetsMax(currentEx?.sets);
   
@@ -328,9 +338,15 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
       const exerciseFullyDone = doneCountThisEx >= setsMax;
       const hasNextExercise = currentExIdx < exercises.length - 1;
 
-      if (exerciseFullyDone && hasNextExercise) {
-        toast.success(`Indo para ${exercises[currentExIdx + 1]?.name}`, { icon: "➡️", duration: 2500 });
-        setCurrentExIdx((i) => i + 1);
+      const groupNext = nextAfterRest(currentGroup, (i) => hasSetsLeftAt(i));
+      const afterIdx = currentGroup ? currentGroup.end + 1 : currentExIdx + 1;
+      if (currentGroup && groupNext !== null && groupNext !== currentExIdx) {
+        // Bi-set: próxima volta começa pelo primeiro do grupo.
+        toast.success(`Próxima volta: ${exercises[groupNext]?.name}`, { icon: "🔗", duration: 2500 });
+        setCurrentExIdx(groupNext);
+      } else if ((currentGroup ? groupNext === null : exerciseFullyDone) && afterIdx < exercises.length) {
+        toast.success(`Indo para ${exercises[afterIdx]?.name}`, { icon: "➡️", duration: 2500 });
+        setCurrentExIdx(afterIdx);
       } else {
         toast("Descanso completo. Bora para a próxima série!", { icon: "⏱️", duration: 3000 });
       }
@@ -541,6 +557,23 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
   const isRegisteringSetRef = useRef(false);
   const [isRegisteringSet, setIsRegisteringSet] = useState(false);
 
+  /**
+   * Depois de uma série: no bi-set vai direto para o próximo exercício do grupo
+   * (sem descanso); senão (ou no último do grupo) começa o descanso.
+   */
+  const startRestOrNext = (newSetsCurrent: LocalSetData[]) => {
+    const step = nextAfterSet(currentGroup, currentExIdx, (i) => hasSetsLeftAt(i, newSetsCurrent));
+    if ("goTo" in step) {
+      setRestBaseSec(0);
+      setRestSegStartedAt(null);
+      toast(`Agora: ${exercises[step.goTo]?.name}`, { description: "Bi-set: vai direto, sem descanso.", icon: "🔗", duration: 2200 });
+      setCurrentExIdx(step.goTo);
+      return;
+    }
+    setRestBaseSec(0);
+    setRestSegStartedAt(Date.now());
+  };
+
   const handleFizASerie = async (effort: 1 | 2 | 3) => {
     if (isRegisteringSetRef.current || isFinishingRef.current) return;
     unlockAudio(); // dentro do toque: libera o bipe do descanso no iPhone
@@ -575,8 +608,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
       navigator.vibrate(effort === 3 ? [20, 40, 20] : effort === 2 ? [30] : [15]);
     }
 
-    setRestBaseSec(0);
-    setRestSegStartedAt(Date.now());
+    startRestOrNext(newSets);
 
     try {
       await session.registerSet({
@@ -693,8 +725,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
     const newSets = [...currentSets];
     newSets[setIdx] = { weight: 0, reps: 0, effort: null, done: true, skipped: true, executedAt };
     setSetDataMap((prev) => ({ ...prev, [currentExKey]: newSets }));
-    setRestBaseSec(0);
-    setRestSegStartedAt(Date.now());
+    startRestOrNext(newSets);
     if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10);
     try {
       await session.registerSet({
@@ -715,7 +746,8 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
       console.warn("[WorkoutMode] Falha ao registrar série pulada:", err);
     }
     toast("Série pulada", { icon: "⏭️", duration: 1800 });
-  }, [setDataMap, currentExKey, setsMax, session, currentEx, periodizationKey, weekSlot]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setDataMap, currentExKey, setsMax, session, currentEx, periodizationKey, weekSlot, currentGroup?.groupId, currentExIdx]);
 
   const handleSaveEditSet = useCallback(async () => {
     if (editingSetIdx == null) return;
@@ -929,6 +961,23 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                 <div className="flex-1">
                   <h2 className="text-xl font-black leading-tight uppercase italic">{currentEx.name}</h2>
                   <p className="text-[11px] text-white/60 font-bold uppercase tracking-[0.2em] mt-1">{currentEx.sets} · {currentEx.reps} · {currentEx.rest}</p>
+                  {currentGroup && (
+                    <p className="mt-1 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-primary" data-testid="workout-mode-biset">
+                      <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      {groupLabel(currentGroup.size)} {currentGroup.pos + 1}/{currentGroup.size}
+                      <span className="font-bold normal-case tracking-normal text-white/60">
+                        · {currentGroup.pos < currentGroup.size - 1
+                          ? `depois vai direto para ${exercises[currentExIdx + 1]?.name ?? "o próximo"}`
+                          : "descanse depois desta série"}
+                      </span>
+                    </p>
+                  )}
+                  {currentEx.cadence && (
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-white/60" data-testid="workout-mode-cadence">
+                      Cadência <span className="text-primary tabular-nums">{formatCadence(currentEx.cadence)}</span>
+                      <CadenceInfoButton value={currentEx.cadence} side="bottom" className="text-white/60" />
+                    </p>
+                  )}
                   {currentEx.swappedFrom && (
                     <p className="text-[11px] text-amber-400 mt-1">Substituindo: {currentEx.swappedFrom}</p>
                   )}
@@ -1231,7 +1280,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
               return (
                 <button key={i} onClick={() => { setCurrentExIdx(i); setShowExList(false); }} className={`w-full flex items-center gap-4 p-4 rounded-2xl border transition-all ${isCurrent ? "bg-primary/10 border-primary" : "bg-white/5 border-white/5"}`}>
                   <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ${status === "done" ? "bg-green-500 text-black" : status === "partial" ? "bg-primary/20 text-primary" : "bg-white/10 text-white/40"}`}>{status === "done" ? <Check className="w-4 h-4" /> : i + 1}</div>
-                  <div className="flex-1 text-left min-w-0"><p className={`font-black text-sm truncate uppercase italic ${isCurrent ? "text-primary" : "text-white"}`}>{ex.name}</p><p className="text-[11px] text-white/40 uppercase font-bold tracking-widest">{ex.sets} · {ex.reps}</p></div>
+                  <div className="flex-1 text-left min-w-0"><p className={`font-black text-sm truncate uppercase italic ${isCurrent ? "text-primary" : "text-white"}`}>{ex.name}</p><p className="text-[11px] text-white/40 uppercase font-bold tracking-widest">{ex.sets} · {ex.reps}{(() => { const g = groupInfoAt(dayExercises as Array<{ groupId?: string }>, i); return g ? <span className="text-primary"> · {groupLabel(g.size)} {g.pos + 1}/{g.size}</span> : null; })()}</p></div>
                 </button>
               );
             })}

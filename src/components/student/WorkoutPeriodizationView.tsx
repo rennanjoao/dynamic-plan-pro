@@ -1,5 +1,10 @@
-import { useState, useMemo } from "react";
+import { Fragment, useState, useMemo } from "react";
+import { cn } from "@/lib/utils";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
+import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
+import { groupInfoAt, type GroupInfo } from "@/lib/exerciseGroups";
+import { formatCadence } from "@/lib/cadence";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -30,6 +35,8 @@ interface Exercise {
   gifKey?: string;
   /** Áudio do coach (bucket exercise-audio). */
   audioPath?: string;
+  /** Bi-set: mesmo groupId nos exercícios vizinhos (lib/exerciseGroups). */
+  groupId?: string;
 }
 interface WorkoutDay {
   key: string;
@@ -231,8 +238,9 @@ export default function WorkoutPeriodizationView({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 p-3 rounded-xl border border-primary/30 bg-primary/5">
             {(["sets", "reps", "rest", "cadence"] as const).map((k) => (
               <div key={k} className="text-center">
-                <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+                <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-1 flex items-center justify-center gap-1">
                   {k === "sets" ? "Séries" : k === "reps" ? "Reps" : k === "rest" ? "Descanso" : "Cadência"}
+                  {k === "cadence" && !editMode && currentWeek.cadence && <CadenceInfoButton value={currentWeek.cadence} />}
                 </p>
                 {editMode ? (
                   <Input
@@ -241,7 +249,9 @@ export default function WorkoutPeriodizationView({
                     className="h-8 text-xs text-center"
                   />
                 ) : (
-                  <p className="font-semibold text-sm text-foreground">{currentWeek[k]}</p>
+                  <p className={`font-semibold text-sm text-foreground ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
+                    {k === "cadence" ? formatCadence(currentWeek[k]) : currentWeek[k]}
+                  </p>
                 )}
               </div>
             ))}
@@ -304,14 +314,20 @@ export default function WorkoutPeriodizationView({
 
                   <AccordionContent className="px-4 pb-4 border-t border-border/40 space-y-3 pt-3">
                     <PeriodizedMobilityBlock exercises={mobilityExercises} />
-                    {strengthExercises.map((ex) => (
+                    {strengthExercises.map((ex, si) => {
+                      const group = groupInfoAt(strengthExercises, si);
+                      return (
+                      <Fragment key={ex.__id}>
+                      {group?.pos === 0 && !editMode && <ExerciseGroupHeader size={group.size} rest={strengthExercises[group.end]?.rest} />}
                       <ExerciseRow
-                        key={ex.__id}
                         exercise={ex}
+                        group={editMode ? null : group}
                         editMode={editMode}
         onPatch={(patch) => setOverride(activeWeek, ex.__id, { exerciseId: ex.__id, ...patch })}
                       />
-                    ))}
+                      </Fragment>
+                      );
+                    })}
                   </AccordionContent>
                 </AccordionItem>
                 );
@@ -327,15 +343,18 @@ export default function WorkoutPeriodizationView({
 /* ---------- Linha do exercício ---------- */
 function ExerciseRow({
   exercise,
+  group = null,
   editMode,
   onPatch,
 }: {
   exercise: Exercise;
+  /** Bi-set: card colado aos outros do grupo; descanso só no último. */
+  group?: GroupInfo | null;
   editMode: boolean;
   onPatch: (p: Partial<Exercise>) => void;
 }) {
   return (
-    <div className="bg-background border border-border/50 rounded-lg p-3">
+    <div className={cn("bg-background border border-border/50 rounded-lg p-3", groupCardClass(group))}>
       <div className="flex items-start justify-between gap-2 mb-2">
         {editMode ? (
           <Input
@@ -345,7 +364,7 @@ function ExerciseRow({
           />
         ) : (
           <h4 className="font-bold text-sm text-primary flex-1 flex items-start gap-2">
-            <span className="mt-0.5">•</span>
+            <GroupBadge group={group} />
             {/* Nome + miniatura clicáveis: abrem o gif de execução em tamanho
                 grande (ExerciseGifDialog), sem precisar iniciar o treino —
                 mesmo componente já usado no accordion legado. */}
@@ -393,8 +412,9 @@ function ExerciseRow({
       <div className="grid grid-cols-4 gap-2">
         {(["sets", "reps", "cadence", "rest"] as const).map((k) => (
           <div key={k} className="bg-muted/50 p-2 rounded text-center">
-            <p className="text-[11px] text-muted-foreground uppercase">
+            <p className="text-[11px] text-muted-foreground uppercase flex items-center justify-center gap-1">
               {k === "sets" ? "Séries" : k === "reps" ? "Reps" : k === "cadence" ? "Cadência" : "Descanso"}
+              {k === "cadence" && !editMode && exercise.cadence && <CadenceInfoButton value={exercise.cadence} />}
             </p>
             {editMode ? (
               <Input
@@ -403,7 +423,11 @@ function ExerciseRow({
                 className="h-7 text-xs text-center mt-1"
               />
             ) : (
-              <p className="font-semibold text-sm">{(exercise as any)[k] || "-"}</p>
+              <p className={`font-semibold text-sm ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
+                {(k === "cadence"
+                  ? formatCadence(exercise.cadence)
+                  : k === "rest" && group && group.pos < group.size - 1 ? "sem" : (exercise as any)[k]) || "-"}
+              </p>
             )}
           </div>
         ))}
