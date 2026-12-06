@@ -12,6 +12,11 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ classNa
         className,
       )}
       ref={ref}
+      // Corretor ortográfico do navegador (português pelo lang da página) e, no celular,
+      // correção automática e maiúscula no começo da frase. Dá para desligar por campo.
+      spellCheck
+      autoCorrect="on"
+      autoCapitalize="sentences"
       {...props}
     />
   );

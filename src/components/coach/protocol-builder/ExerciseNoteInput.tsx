@@ -11,7 +11,7 @@
  */
 import { Bookmark, BookmarkCheck, BookmarkPlus, BookmarkX, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import { Input } from "@/components/ui/input";
+import { AutoGrowTextarea } from "@/components/shared/ExpandableTextarea";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -62,16 +62,20 @@ export function ExerciseNoteInput({
   const removeDefault = () => persist(null, saved, `Observação padrão de "${name}" removida.`);
   const useDefault = () => { if (saved) onChange(saved); };
 
-  const btn = "absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const btn = "absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <div className={cn("relative min-w-0", className)}>
-      <Input
+      {/* Cresce com o texto (a obs inteira fica visível); Enter não quebra linha. */}
+      <AutoGrowTextarea
+        rows={1}
+        maxHeight={200}
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
         placeholder={saved && !text ? "Obs (há uma padrão)" : "Obs"}
         aria-label="Observação"
-        className={cn("h-8 text-base md:text-sm min-w-0", showButton && showAudio ? "pr-16" : (showButton || showAudio) && "pr-9")}
+        className={cn("min-h-8 h-8 py-1.5 leading-snug text-base md:text-sm min-w-0", showButton && showAudio ? "pr-16" : (showButton || showAudio) && "pr-9")}
       />
       {showAudio && (
         <ExerciseAudioControl
@@ -79,7 +83,7 @@ export function ExerciseNoteInput({
           exercise={exercise}
           audioPath={audioPath}
           onChange={onAudioChange!}
-          className={cn("absolute top-1/2 -translate-y-1/2", showButton ? "right-8" : "right-0.5")}
+          className={cn("absolute top-0.5", showButton ? "right-8" : "right-0.5")}
         />
       )}
       {showButton && (differs ? (

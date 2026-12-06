@@ -6,11 +6,11 @@
  *
  * Com o modo privacidade ligado (gravação de tela), o texto fica borrado.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Lock, Pencil, StickyNote, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { ExpandableTextarea } from "@/components/shared/ExpandableTextarea";
 import { Private, usePrivacyMode } from "@/components/coach/PrivacyMode";
 import { cn } from "@/lib/utils";
 import { STUDENT_NOTE_MAX, useSaveStudentPrivateNote, useStudentPrivateNote } from "@/hooks/useStudentPrivateNote";
@@ -25,9 +25,7 @@ export function StudentPrivateNote({ coachId, studentId }: { coachId: string | n
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const areaRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => { if (editing) areaRef.current?.focus(); }, [editing]);
   // Trocou de aluno (fila "Próximo aluno"): fecha a edição.
   useEffect(() => { setEditing(false); setExpanded(false); }, [studentId]);
 
@@ -56,10 +54,11 @@ export function StudentPrivateNote({ coachId, studentId }: { coachId: string | n
         <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
           <Lock className="w-3.5 h-3.5" aria-hidden="true" /> Nota privada sobre o aluno · só você vê
         </p>
-        <Textarea
-          ref={areaRef}
+        <ExpandableTextarea
+          autoFocus
+          title="Nota privada sobre o aluno"
           value={draft}
-          onChange={(e) => setDraft(e.target.value.slice(0, STUDENT_NOTE_MAX))}
+          onChange={(v) => setDraft(v.slice(0, STUDENT_NOTE_MAX))}
           onKeyDown={(e) => {
             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
