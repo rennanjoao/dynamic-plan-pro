@@ -43,6 +43,7 @@ import { applyWorkoutInversion, trainedYesterday } from "@/lib/workoutInversion"
 import { resolveExerciseInWeek } from "@/lib/prescriptionResolve";
 import { BUSY_KIND_LABEL, isBusyKey, nextBusyWorkoutKey } from "@/lib/busyWeek";
 import { toast } from "sonner";
+import { previewPayload } from "@/lib/coachPreview";
 
 
 const WEEKDAYS_LABEL: Record<string, string> = {
@@ -196,7 +197,7 @@ export default function WorkoutPlan() {
       const { data: draft } = draftPreview && protocol?.id
         ? await supabase.from("protocol_drafts").select("payload").eq("protocol_id", protocol.id).maybeSingle()
         : { data: null };
-      const effective = draft?.payload ?? protocol?.payload;
+      const effective = previewPayload(draftPreview, userId) ?? draft?.payload ?? protocol?.payload;
       if (effective && Object.keys(effective as object).length > 0) {
         return {
           workout_periodization_json: effective,
