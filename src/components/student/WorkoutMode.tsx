@@ -287,10 +287,15 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
   const setsMax = parseSetsMax(currentEx?.sets);
   
   // PARSER DE TEMPO INTELIGENTE (Substitui o antigo parseRestRange)
+  // Bi-set com descanso entre os exercícios (ex.: 20s): o descanso curto leva ao próximo do grupo.
+  const [restGoTo, setRestGoTo] = useState<{ idx: number; seconds: number } | null>(null);
   const restMilestones = useMemo(() => {
+    if (restGoTo) return [restGoTo.seconds];
     const parsed = parseRestTime(currentEx?.rest);
     return parsed.length > 0 ? parsed : [60, 90];
-  }, [currentEx?.rest]);
+  }, [currentEx?.rest, restGoTo]);
+  // Trocou de exercício na mão: o descanso curto do bi-set deixa de valer.
+  useEffect(() => { setRestGoTo(null); }, [currentExIdx]);
   
   const minRest = restMilestones[0];
   const maxRest = restMilestones[restMilestones.length - 1];
@@ -334,6 +339,15 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
       setRestSegStartedAt(null);
       setRestBaseSec(maxRest);
 
+      if (restGoTo) {
+        // Fim do descanso entre os exercícios do bi-set: vai para o próximo do grupo.
+        const goTo = restGoTo.idx;
+        setRestGoTo(null);
+        setRestBaseSec(0);
+        toast.success(`Agora: ${exercises[goTo]?.name}`, { icon: "🔗", duration: 2500 });
+        setCurrentExIdx(goTo);
+        return;
+      }
       const doneCountThisEx = countDoneSets(setDataMap[currentExKey] ?? []);
       const exerciseFullyDone = doneCountThisEx >= setsMax;
       const hasNextExercise = currentExIdx < exercises.length - 1;
@@ -351,7 +365,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
         toast("Descanso completo. Bora para a próxima série!", { icon: "⏱️", duration: 3000 });
       }
     }
-  }, [restElapsed, restRunning, restMilestones, maxRest, setDataMap, currentExKey, setsMax, currentExIdx, exercises]);
+  }, [restElapsed, restRunning, restMilestones, maxRest, setDataMap, currentExKey, setsMax, currentExIdx, exercises, restGoTo]);
 
   // ── Ciclo de vida da sessão de treino ───────────────────────────────────────
   const [isFinishing, setIsFinishing] = useState(false);
@@ -564,12 +578,23 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
   const startRestOrNext = (newSetsCurrent: LocalSetData[]) => {
     const step = nextAfterSet(currentGroup, currentExIdx, (i) => hasSetsLeftAt(i, newSetsCurrent));
     if ("goTo" in step) {
+      // Descanso entre os exercícios do bi-set = o que o coach pôs neste exercício (vazio = vai direto).
+      const between = parseRestTime(String((dayExercises[currentExIdx] as { rest?: string } | undefined)?.rest ?? ""));
+      const secs = between.length ? between[between.length - 1] : 0;
       setRestBaseSec(0);
+      if (secs > 0) {
+        setRestGoTo({ idx: step.goTo, seconds: secs });
+        setRestSegStartedAt(Date.now());
+        toast(`Descanse ${secs}s e vá para ${exercises[step.goTo]?.name}`, { icon: "🔗", duration: 2200 });
+        return;
+      }
+      setRestGoTo(null);
       setRestSegStartedAt(null);
       toast(`Agora: ${exercises[step.goTo]?.name}`, { description: "Bi-set: vai direto, sem descanso.", icon: "🔗", duration: 2200 });
       setCurrentExIdx(step.goTo);
       return;
     }
+    setRestGoTo(null);
     setRestBaseSec(0);
     setRestSegStartedAt(Date.now());
   };
@@ -966,9 +991,12 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                       <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                       {groupLabel(currentGroup.size)} {currentGroup.pos + 1}/{currentGroup.size}
                       <span className="font-bold normal-case tracking-normal text-white/60">
-                        · {currentGroup.pos < currentGroup.size - 1
-                          ? `depois vai direto para ${exercises[currentExIdx + 1]?.name ?? "o próximo"}`
-                          : "descanse depois desta série"}
+                        · {(() => {
+                          if (currentGroup.pos === currentGroup.size - 1) return "descanse depois desta série";
+                          const next = exercises[currentExIdx + 1]?.name ?? "o próximo";
+                          const b = parseRestTime(String((dayExercises[currentExIdx] as { rest?: string } | undefined)?.rest ?? ""));
+                          return b.length && b[b.length - 1] > 0 ? `descanse ${b[b.length - 1]}s e vá para ${next}` : `depois vai direto para ${next}`;
+                        })()}
                       </span>
                     </p>
                   )}

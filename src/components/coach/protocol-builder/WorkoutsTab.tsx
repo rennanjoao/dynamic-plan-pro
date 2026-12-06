@@ -25,7 +25,7 @@ import WorkoutPeriodizationEditor from "../WorkoutPeriodizationEditor";
 import { WeeklyVolumeDashboard } from "./WeeklyVolumeDashboard";
 import { ProtocolPayload, makeEmptyExercise, isMobilityExercise, isLegacyMobilityExercise } from "@/lib/protocolSchema";
 import { applyDayExercisesChange, buildExercisesWithLibraryAdditions } from "@/lib/workoutExerciseOps";
-import { groupInfoAt, groupLabel, linkWithNext, newGroupId, unlinkGroup } from "@/lib/exerciseGroups";
+import { dropOntoForGroup, groupInfoAt, groupLabel, linkWithNext, newGroupId, unlinkGroup } from "@/lib/exerciseGroups";
 import { duplicateWorkoutDay, nextWorkoutKey } from "@/lib/workoutDayOps";
 import { normalizeCarb, cycleCarb, DAY_KEYS } from "@/lib/weekCycle";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -38,14 +38,43 @@ import { CardioSection, ExerciseMenu, InvertBadge, RxInput, WeekStripEditor, Wor
 import { ModelsMenu } from "./ModelsMenu";
 
 import {
-  DndContext, closestCenter, PointerSensor, KeyboardSensor,
-  useSensor, useSensors, type DragEndEvent,
+  DndContext, closestCenter, pointerWithin, PointerSensor, KeyboardSensor,
+  useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent,
 } from "@dnd-kit/core";
 import {
   SortableContext, sortableKeyboardCoordinates,
   useSortable, verticalListSortingStrategy, arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+
+/**
+ * Arrastar um exercício para cima do outro cria o bi-set: durante o arraste,
+ * cada linha mostra à direita a área "Soltar aqui = bi-set". Fora dela, o
+ * arraste continua só mudando a ordem.
+ */
+const LINK_PREFIX = "link:";
+const biSetCollision: CollisionDetection = (args) => {
+  const link = pointerWithin(args).find((c) => String(c.id).startsWith(LINK_PREFIX));
+  if (link) return [link];
+  return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter((c) => !String(c.id).startsWith(LINK_PREFIX)) });
+};
+
+function BiSetDropZone({ rowId, full }: { rowId: string; full: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `${LINK_PREFIX}${rowId}` });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "absolute inset-y-0 right-0 z-10 w-1/2 md:w-[40%] flex items-center justify-center gap-1.5 rounded-md border-2 border-dashed text-[11px] font-semibold transition-colors pointer-events-auto",
+        full ? "border-border/50 bg-background/95 text-muted-foreground" : isOver ? "border-primary bg-[hsl(var(--background))] text-primary ring-2 ring-primary/30" : "border-primary/40 bg-background/95 text-primary/80",
+      )}
+      data-testid="biset-drop-zone"
+    >
+      <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+      {full ? "Bi-set cheio (4)" : isOver ? "Solte para juntar em bi-set" : "Soltar aqui = bi-set"}
+    </div>
+  );
+}
 
 function SortableExerciseRow({
   id, className, children,
@@ -241,12 +270,25 @@ export function WorkoutsTab({
     return { strength, mobility };
   };
 
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const handleDragEnd = (di: number, event: DragEndEvent) => {
+    setDraggingId(null);
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     const exs = payload.workouts[di].exercises as any[];
     const { strength } = splitExercises(payload.workouts[di]);
     const ids = strength.map(({ ex, ei }) => ex.__id ?? `${payload.workouts[di].key}-${ei}`);
+    if (String(over.id).startsWith(LINK_PREFIX)) {
+      // Soltou em cima de outro exercício: vira bi-set.
+      const from = ids.indexOf(String(active.id));
+      const onto = ids.indexOf(String(over.id).slice(LINK_PREFIX.length));
+      const linked = from >= 0 && onto >= 0 ? dropOntoForGroup(strength.map((s) => s.ex), from, onto) : null;
+      if (!linked) return;
+      const nextExs = [...exs];
+      strength.forEach(({ ei }, k) => { nextExs[ei] = linked[k]; });
+      setPayload(applyDayExercisesChange(payload, di, nextExs));
+      return;
+    }
     const oldIndex = ids.indexOf(String(active.id));
     const newIndex = ids.indexOf(String(over.id));
     if (oldIndex < 0 || newIndex < 0) return;
@@ -604,7 +646,9 @@ export function WorkoutsTab({
 
             <DndContext
               sensors={sensors}
-              collisionDetection={closestCenter}
+              collisionDetection={biSetCollision}
+              onDragStart={(e) => setDraggingId(String(e.active.id))}
+              onDragCancel={() => setDraggingId(null)}
               onDragEnd={(e) => handleDragEnd(di, e)}
             >
               <SortableContext
@@ -628,7 +672,7 @@ export function WorkoutsTab({
                 <div className="flex items-center gap-2 rounded-t-lg border border-b-0 border-primary/40 bg-primary/10 px-2 py-1 md:mt-1" data-testid="biset-header">
                   <Link2 className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                   <span className="text-[11px] font-bold uppercase tracking-wider text-primary">{groupLabel(group.size)}</span>
-                  <span className="text-[11px] text-muted-foreground truncate">em sequência, sem descanso entre eles · descanso depois do último</span>
+                  <span className="text-[11px] text-muted-foreground truncate">em sequência · descanso do 1º = entre eles (vazio = direto) · do último = para recomeçar</span>
                   <button
                     type="button"
                     onClick={() => unlink(di, group.groupId)}
@@ -648,6 +692,7 @@ export function WorkoutsTab({
                 )}
               >
               {({ attributes, listeners }) => (<>
+                {draggingId && draggingId !== rowId && <BiSetDropZone rowId={rowId} full={!!group && group.size >= 4} />}
                 <button
                   type="button"
                   {...attributes}

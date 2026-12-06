@@ -17,7 +17,7 @@ import { MobilityExerciseRow } from "@/components/student/MobilityExerciseRow";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
-import { groupInfoAt } from "@/lib/exerciseGroups";
+import { groupInfoAt, groupRests } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
 import { Private } from "@/components/coach/PrivacyMode";
 
@@ -130,9 +130,10 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                         <div className="space-y-3 mt-3">
                           {dayStrength.map((ex, idx) => {
                             const group = groupInfoAt(dayStrength as Array<{ groupId?: string }>, idx);
+                            const gr = group ? groupRests(dayStrength.map((e) => e.rest), group) : null;
                             return (
                             <Fragment key={idx}>
-                            {group?.pos === 0 && <ExerciseGroupHeader size={group.size} rest={dayStrength[group.end]?.rest} />}
+                            {group?.pos === 0 && <ExerciseGroupHeader size={group.size} rest={gr?.after} between={gr?.between} />}
                             <div className={cn("bg-background border border-border/50 rounded-lg p-3", groupCardClass(group))}>
                               <h4 className="font-bold text-sm text-primary mb-2 flex items-start gap-2">
                                 <GroupBadge group={group} /> {ex.name || "Exercício"}
@@ -148,7 +149,7 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                                 </div>
                                 <div className="bg-muted/50 p-2 rounded text-center">
                                   <p className="text-[10px] text-muted-foreground uppercase">Descanso</p>
-                                  <p className="font-semibold text-sm">{(group && group.pos < group.size - 1 ? "sem" : ex.rest) || "-"}</p>
+                                  <p className="font-semibold text-sm">{(group && group.pos < group.size - 1 ? gr?.between ?? "sem" : ex.rest) || "-"}</p>
                                 </div>
                               </div>
                               {ex.cadence && (

@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
-import { groupInfoAt, type GroupInfo } from "@/lib/exerciseGroups";
+import { groupInfoAt, groupRests, type GroupInfo } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
@@ -276,6 +276,9 @@ export default function WorkoutPeriodizationView({
                 const allExercises = day.exercises as (Exercise & { __id: string })[];
                 const mobilityExercises = allExercises.filter((ex) => isMobilityExercise(ex));
                 const strengthExercises = allExercises.filter((ex) => !isMobilityExercise(ex));
+                // Descanso entre os do bi-set vem do exercício (não da semana).
+                const rawRestById = new Map((workouts.find((w) => w.key === day.key)?.exercises ?? []).map((e, k) => [e.__id ?? `${day.key}_${k}`, e.rest]));
+                const rawRests = strengthExercises.map((e) => (rawRestById.has(e.__id) ? rawRestById.get(e.__id) : e.rest));
                 return (
                 <AccordionItem
                   key={i}
@@ -316,12 +319,14 @@ export default function WorkoutPeriodizationView({
                     <PeriodizedMobilityBlock exercises={mobilityExercises} />
                     {strengthExercises.map((ex, si) => {
                       const group = groupInfoAt(strengthExercises, si);
+                      const gr = group ? groupRests(rawRests, group, strengthExercises[group.end]?.rest) : null;
                       return (
                       <Fragment key={ex.__id}>
-                      {group?.pos === 0 && !editMode && <ExerciseGroupHeader size={group.size} rest={strengthExercises[group.end]?.rest} />}
+                      {group?.pos === 0 && !editMode && <ExerciseGroupHeader size={group.size} rest={gr?.after} between={gr?.between} />}
                       <ExerciseRow
                         exercise={ex}
                         group={editMode ? null : group}
+                        betweenRest={gr?.between ?? null}
                         editMode={editMode}
         onPatch={(patch) => setOverride(activeWeek, ex.__id, { exerciseId: ex.__id, ...patch })}
                       />
@@ -344,12 +349,14 @@ export default function WorkoutPeriodizationView({
 function ExerciseRow({
   exercise,
   group = null,
+  betweenRest = null,
   editMode,
   onPatch,
 }: {
   exercise: Exercise;
   /** Bi-set: card colado aos outros do grupo; descanso só no último. */
   group?: GroupInfo | null;
+  betweenRest?: string | null;
   editMode: boolean;
   onPatch: (p: Partial<Exercise>) => void;
 }) {
@@ -426,7 +433,7 @@ function ExerciseRow({
               <p className={`font-semibold text-sm ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
                 {(k === "cadence"
                   ? formatCadence(exercise.cadence)
-                  : k === "rest" && group && group.pos < group.size - 1 ? "sem" : (exercise as any)[k]) || "-"}
+                  : k === "rest" && group && group.pos < group.size - 1 ? betweenRest ?? "sem" : (exercise as any)[k]) || "-"}
               </p>
             )}
           </div>

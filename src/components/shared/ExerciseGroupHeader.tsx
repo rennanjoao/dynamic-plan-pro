@@ -6,15 +6,24 @@ import { Link2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { groupLabel, type GroupInfo } from "@/lib/exerciseGroups";
 
-export function ExerciseGroupHeader({ size, rest, className }: { size: number; rest?: string | null; className?: string }) {
+export function ExerciseGroupHeader({ size, rest, between, className }: { size: number; rest?: string | null; between?: string | null; className?: string }) {
   return (
     <div className={cn("rounded-t-lg border border-b-0 border-primary/50 bg-primary/10 px-3 py-2", className)} data-testid="student-biset-header">
       <p className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-primary">
         <Link2 className="w-3.5 h-3.5" aria-hidden="true" /> {groupLabel(size)}
       </p>
       <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
-        Faça os {size} em sequência, sem descanso entre eles.
-        {rest ? <> Descanse <b className="text-foreground">{rest}</b> depois do último e repita.</> : " Descanse depois do último e repita."}
+        {between ? (
+          <>
+            Faça os {size} exercícios juntos: <b className="text-foreground">{between}</b> de descanso entre eles
+            {rest ? <> e <b className="text-foreground">{rest}</b> para começar de novo.</> : " e descanse depois do último para começar de novo."}
+          </>
+        ) : (
+          <>
+            Faça os {size} em sequência, sem descanso entre eles.
+            {rest ? <> Descanse <b className="text-foreground">{rest}</b> depois do último e repita.</> : " Descanse depois do último e repita."}
+          </>
+        )}
       </p>
     </div>
   );
