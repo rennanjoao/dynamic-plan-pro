@@ -277,3 +277,19 @@ describe("erro ao salvar", () => {
     expect(describeSaveError({ message: "timeout" })).toBe("Não foi possível salvar a observação padrão: timeout");
   });
 });
+
+describe("Obs do exercício — ampliar só ao clicar", () => {
+  it("fica numa linha; o botão amplia e recolhe", async () => {
+    const { ExerciseNoteInput: Obs } = await import("../protocol-builder/ExerciseNoteInput");
+    const longo = "Desça controlando em 3 segundos, joelhos alinhados com a ponta dos pés";
+    const { rerender } = render(<Obs coachId={null} exercise={{ name: "Agachamento" }} value="Curta" onChange={() => {}} />);
+    expect(screen.queryByTestId("exercise-note-expand")).toBeNull();
+    expect(screen.getByLabelText("Observação").tagName).toBe("INPUT");
+    rerender(<Obs coachId={null} exercise={{ name: "Agachamento" }} value={longo} onChange={() => {}} />);
+    expect(screen.getByLabelText("Observação").tagName).toBe("INPUT");
+    await userEvent.click(screen.getByTestId("exercise-note-expand"));
+    expect(screen.getByLabelText("Observação").tagName).toBe("TEXTAREA");
+    await userEvent.click(screen.getByTestId("exercise-note-expand"));
+    expect(screen.getByLabelText("Observação").tagName).toBe("INPUT");
+  });
+});

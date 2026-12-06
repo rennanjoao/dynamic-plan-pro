@@ -9,7 +9,9 @@
  * - "+": campo vazio e existe padrão → clique usa a padrão;
  * - ponto: existe padrão diferente da obs → menu (usar a padrão / salvar esta / remover).
  */
-import { Bookmark, BookmarkCheck, BookmarkPlus, BookmarkX, RotateCcw } from "lucide-react";
+import { Bookmark, BookmarkCheck, BookmarkPlus, BookmarkX, Maximize2, Minimize2, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { AutoGrowTextarea } from "@/components/shared/ExpandableTextarea";
 import {
@@ -62,21 +64,53 @@ export function ExerciseNoteInput({
   const removeDefault = () => persist(null, saved, `Observação padrão de "${name}" removida.`);
   const useDefault = () => { if (saved) onChange(saved); };
 
+  const [expanded, setExpanded] = useState(false);
+  // O botão de ampliar só aparece quando a obs não cabe numa linha (ou já está ampliada).
+  const showExpand = expanded || text.length > 28;
+  const icons = (showButton ? 1 : 0) + (showAudio ? 1 : 0) + (showExpand ? 1 : 0);
+  const pad = icons === 3 ? "pr-[5.75rem]" : icons === 2 ? "pr-16" : icons === 1 ? "pr-9" : "";
+
   const btn = "absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <div className={cn("relative min-w-0", className)}>
-      {/* Cresce com o texto (a obs inteira fica visível); Enter não quebra linha. */}
-      <AutoGrowTextarea
-        rows={1}
-        maxHeight={200}
-        value={value ?? ""}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-        placeholder={saved && !text ? "Obs (há uma padrão)" : "Obs"}
-        aria-label="Observação"
-        className={cn("min-h-8 h-8 py-1.5 leading-snug text-base md:text-sm min-w-0", showButton && showAudio ? "pr-16" : (showButton || showAudio) && "pr-9")}
-      />
+      {/* Uma linha só; cresce apenas quando o coach clica em "ampliar" (e volta ao clicar de novo). */}
+      {expanded ? (
+        <AutoGrowTextarea
+          rows={1}
+          maxHeight={220}
+          autoFocus
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); if (e.key === "Escape") setExpanded(false); }}
+          placeholder={saved && !text ? "Obs (há uma padrão)" : "Obs"}
+          aria-label="Observação"
+          className={cn("min-h-8 py-1.5 leading-snug text-base md:text-sm min-w-0", pad)}
+        />
+      ) : (
+        <Input
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={saved && !text ? "Obs (há uma padrão)" : "Obs"}
+          aria-label="Observação"
+          title={text.length > 30 ? text : undefined}
+          className={cn("h-8 text-base md:text-sm min-w-0", pad)}
+        />
+      )}
+      {showExpand && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className={cn(btn, expanded ? "text-primary" : "text-muted-foreground hover:text-primary")}
+          style={{ right: `${0.125 + 1.875 * ((showButton ? 1 : 0) + (showAudio ? 1 : 0))}rem` }}
+          title={expanded ? "Recolher a obs" : "Ampliar a obs"}
+          aria-label={expanded ? "Recolher a observação" : "Ampliar a observação"}
+          aria-pressed={expanded}
+          data-testid="exercise-note-expand"
+        >
+          {expanded ? <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" /> : <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />}
+        </button>
+      )}
       {showAudio && (
         <ExerciseAudioControl
           coachId={coachId}
