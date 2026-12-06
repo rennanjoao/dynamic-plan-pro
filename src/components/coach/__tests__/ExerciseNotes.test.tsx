@@ -207,8 +207,8 @@ describe("construtor de treino", () => {
   const pick = async (input: HTMLElement, typed: string, option: string) => {
     await userEvent.clear(input);
     await userEvent.type(input, typed);
-    const opt = await screen.findByText(option, {}, { timeout: 2000 });
-    await act(async () => { opt.closest("button")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    const opt = await screen.findByRole("option", { name: option }, { timeout: 2000 });
+    await act(async () => { opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
   };
 
   it("escolher da lista com memória de prescrição mantém nome, GIF, séries e a obs padrão", async () => {

@@ -87,7 +87,7 @@ export function ExercisePickerInput({
       return;
     }
     const t = setTimeout(() => {
-      searchExerciseLibrary(q, 8).then((res) => {
+      searchExerciseLibrary(q, 12).then((res) => {
         if (!alive) return;
         setSuggestions(res);
         setHighlight(0);
@@ -190,17 +190,24 @@ export function ExercisePickerInput({
     <div className="flex flex-col">
     <div className="flex items-start gap-2">
       {gifUrl && (
-        <button
-          type="button"
-          onClick={() => setShowGif(true)}
-          className="relative w-9 h-9 rounded overflow-hidden shrink-0 border border-border/60 group"
-          title="Ver gif em tamanho maior"
-        >
-          <img src={gifUrl} alt="" loading="lazy" className="w-full h-full object-cover bg-muted" />
-          <span className="absolute inset-0 hidden group-hover:flex items-center justify-center bg-black/50">
-            <Maximize2 className="w-3.5 h-3.5 text-white" />
-          </span>
-        </button>
+        <div className="relative shrink-0 group/gif">
+          <button
+            type="button"
+            onClick={() => setShowGif(true)}
+            className="relative block w-10 h-10 rounded-md overflow-hidden border border-border/60 bg-white"
+            title="Ver gif em tamanho maior"
+            aria-label={`Ver GIF de ${value}`}
+          >
+            <img src={gifUrl} alt="" loading="lazy" className="w-full h-full object-contain" />
+            <span className="absolute inset-0 hidden group-hover/gif:flex items-center justify-center bg-black/40">
+              <Maximize2 className="w-3.5 h-3.5 text-white" />
+            </span>
+          </button>
+          {/* No computador, passar o mouse mostra o GIF grande sem abrir nada. */}
+          <div className="pointer-events-none absolute left-full top-0 z-50 ml-2 hidden w-56 overflow-hidden rounded-lg border border-border bg-white shadow-xl md:group-hover/gif:block" aria-hidden="true">
+            <img src={gifUrl} alt="" className="aspect-square w-full object-contain" />
+          </div>
+        </div>
       )}
       {!gifUrl && value.trim().length >= 3 && (
         <button
@@ -248,29 +255,46 @@ export function ExercisePickerInput({
       <PopoverContent
         align="start"
         sideOffset={2}
-        className="p-1 w-[320px] max-h-[280px] overflow-y-auto"
+        className="p-1 w-[min(560px,calc(100vw-1.5rem))] max-h-[min(420px,70vh)] overflow-hidden"
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
-        {suggestions.map((s, i) => (
-          <button
-            key={s.key}
-            type="button"
-            onMouseDown={(e) => { e.preventDefault(); handlePick(s); }}
-            onMouseEnter={() => setHighlight(i)}
-            className={cn(
-              "flex items-center gap-2 w-full text-left rounded px-2 py-1.5 text-xs",
-              i === highlight ? "bg-accent text-accent-foreground" : "hover:bg-accent/50"
-            )}
-          >
-            <img
-              src={s.url}
-              alt=""
-              loading="lazy"
-              className="w-12 h-12 rounded object-cover bg-muted flex-shrink-0"
-            />
-            <span className="truncate">{s.displayName}</span>
-          </button>
-        ))}
+        {/* Lista com GIF maior + prévia grande do exercício marcado (setas ou passar o mouse). */}
+        <div className="flex gap-2 max-h-[min(410px,68vh)]">
+          <div className="flex-1 min-w-0 overflow-y-auto" role="listbox" aria-label="Exercícios da biblioteca">
+            {suggestions.map((s, i) => (
+              <button
+                key={s.key}
+                type="button"
+                role="option"
+                aria-selected={i === highlight}
+                onMouseDown={(e) => { e.preventDefault(); handlePick(s); }}
+                onMouseEnter={() => setHighlight(i)}
+                className={cn(
+                  "flex items-center gap-2.5 w-full text-left rounded-md px-1.5 py-1.5 text-sm",
+                  i === highlight ? "bg-accent text-accent-foreground" : "hover:bg-accent/50"
+                )}
+                data-testid="exercise-suggestion"
+              >
+                <img
+                  src={s.url}
+                  alt=""
+                  loading="lazy"
+                  className="w-16 h-16 rounded-md object-contain bg-white flex-shrink-0"
+                />
+                <span className="line-clamp-2 leading-snug">{s.displayName}</span>
+              </button>
+            ))}
+          </div>
+          {suggestions[highlight] && (
+            <div className="hidden sm:flex w-[210px] shrink-0 flex-col gap-1.5 p-1" aria-hidden="true" data-testid="exercise-suggestion-preview">
+              <div className="aspect-square w-full overflow-hidden rounded-lg bg-white">
+                <img src={suggestions[highlight].url} alt="" className="h-full w-full object-contain" />
+              </div>
+              <p className="text-xs font-semibold leading-snug">{suggestions[highlight].displayName}</p>
+              <p className="text-[10px] text-muted-foreground">Enter ou clique para escolher · ↑↓ para trocar</p>
+            </div>
+          )}
+        </div>
       </PopoverContent>
     </Popover>
       </div>
