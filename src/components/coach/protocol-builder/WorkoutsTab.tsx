@@ -38,9 +38,10 @@ import { CardioSection, ExerciseMenu, InvertBadge, RxInput, WeekStripEditor, Wor
 import { ModelsMenu } from "./ModelsMenu";
 
 import {
-  DndContext, closestCenter, pointerWithin, PointerSensor, KeyboardSensor,
-  useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent,
+  DndContext, DragOverlay, closestCenter, pointerWithin, PointerSensor, KeyboardSensor,
+  useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent,
 } from "@dnd-kit/core";
+import { moveDayExercise } from "@/lib/mobilityOrder";
 import {
   SortableContext, sortableKeyboardCoordinates,
   useSortable, verticalListSortingStrategy, arrayMove,
@@ -53,11 +54,34 @@ import { CSS } from "@dnd-kit/utilities";
  * arraste continua só mudando a ordem.
  */
 const LINK_PREFIX = "link:";
+const MOB_ZONE_PREFIX = "mobzone:";
+/**
+ * Mobilidade e força ficam no mesmo arraste: com o ponteiro dentro da caixa da
+ * Mobilidade, o alvo é uma linha de mobilidade (ou a própria caixa, se vazia ou
+ * fechada); fora dela, uma linha de força.
+ */
 const biSetCollision: CollisionDetection = (args) => {
-  const link = pointerWithin(args).find((c) => String(c.id).startsWith(LINK_PREFIX));
+  const within = pointerWithin(args);
+  const link = within.find((c) => String(c.id).startsWith(LINK_PREFIX));
   if (link) return [link];
-  return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter((c) => !String(c.id).startsWith(LINK_PREFIX)) });
+  const zone = within.find((c) => String(c.id).startsWith(MOB_ZONE_PREFIX));
+  const rows = args.droppableContainers.filter((c) => !String(c.id).startsWith(LINK_PREFIX) && !String(c.id).startsWith(MOB_ZONE_PREFIX));
+  const isMobRow = (c: (typeof rows)[number]) => !!c.data.current?.mobility;
+  if (zone) {
+    const mobRows = rows.filter(isMobRow);
+    return mobRows.length ? closestCenter({ ...args, droppableContainers: mobRows }) : [zone];
+  }
+  return closestCenter({ ...args, droppableContainers: rows.filter((c) => !isMobRow(c)) });
 };
+
+function MobilityDropArea({ dayKey, highlight, className, children }: { dayKey: string; highlight: boolean; className?: string; children: React.ReactNode }) {
+  const { setNodeRef } = useDroppable({ id: `${MOB_ZONE_PREFIX}${dayKey}` });
+  return (
+    <div ref={setNodeRef} className={cn(className, "transition-shadow", highlight && "ring-2 ring-sky-500/60 bg-sky-500/10")} data-testid="mobility-drop-area">
+      {children}
+    </div>
+  );
+}
 
 function BiSetDropZone({ rowId, full }: { rowId: string; full: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `${LINK_PREFIX}${rowId}` });
@@ -77,9 +101,9 @@ function BiSetDropZone({ rowId, full }: { rowId: string; full: boolean }) {
 }
 
 function SortableExerciseRow({
-  id, className, children,
-}: { id: string; className?: string; children: (handle: { attributes: any; listeners: any; isDragging: boolean }) => React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  id, className, children, mobility = false,
+}: { id: string; className?: string; mobility?: boolean; children: (handle: { attributes: any; listeners: any; isDragging: boolean }) => React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, data: { mobility } });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -271,13 +295,44 @@ export function WorkoutsTab({
   };
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const rowIdOf = (dayKey: string) => (ex: { __id?: string }, ei: number) => ex.__id ?? `${dayKey}-${ei}`;
   const handleDragEnd = (di: number, event: DragEndEvent) => {
     setDraggingId(null);
+    setDragOverId(null);
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-    const exs = payload.workouts[di].exercises as any[];
-    const { strength } = splitExercises(payload.workouts[di]);
-    const ids = strength.map(({ ex, ei }) => ex.__id ?? `${payload.workouts[di].key}-${ei}`);
+    const day = payload.workouts[di];
+    const exs = day.exercises as any[];
+    const { strength, mobility } = splitExercises(day);
+    const idOf = rowIdOf(day.key);
+    const mobIds = mobility.map(({ ex, ei }) => idOf(ex, ei));
+    const overId = String(over.id);
+    const activeMob = mobIds.includes(String(active.id));
+    const overMob = overId.startsWith(MOB_ZONE_PREFIX) || mobIds.includes(overId);
+    if (!overId.startsWith(LINK_PREFIX) && (activeMob !== overMob || (activeMob && overId.startsWith(MOB_ZONE_PREFIX)))) {
+      // Força ↔ Mobilidade: muda o tipo e entra onde foi solto.
+      const a = active.rect.current.translated;
+      const after = !!a && a.top + a.height / 2 > over.rect.top + over.rect.height / 2;
+      const next = moveDayExercise(exs, idOf, String(active.id),
+        overId.startsWith(MOB_ZONE_PREFIX) ? { kind: "mobility-zone" } : { kind: "row", id: overId, after });
+      if (next) {
+        setPayload(applyDayExercisesChange(payload, di, next));
+        if (!activeMob) setMobOpen((s) => ({ ...s, [di]: true }));
+      }
+      return;
+    }
+    if (activeMob) {
+      const from = mobIds.indexOf(String(active.id));
+      const to = mobIds.indexOf(overId);
+      if (from < 0 || to < 0) return;
+      const reordered = arrayMove(mobility.map((m) => m.ex), from, to);
+      const nextExs = [...exs];
+      mobility.forEach(({ ei }, k) => { nextExs[ei] = reordered[k]; });
+      setPayload(applyDayExercisesChange(payload, di, nextExs));
+      return;
+    }
+    const ids = strength.map(({ ex, ei }) => idOf(ex, ei));
     if (String(over.id).startsWith(LINK_PREFIX)) {
       // Soltou em cima de outro exercício: vira bi-set.
       const from = ids.indexOf(String(active.id));
@@ -544,9 +599,33 @@ export function WorkoutsTab({
 
           {!isCollapsed && (<>
           <div className="space-y-2">
+            <DndContext
+              sensors={sensors}
+              collisionDetection={biSetCollision}
+              onDragStart={(e) => setDraggingId(String(e.active.id))}
+              onDragOver={(e: DragOverEvent) => setDragOverId(e.over ? String(e.over.id) : null)}
+              onDragCancel={() => { setDraggingId(null); setDragOverId(null); }}
+              onDragEnd={(e) => handleDragEnd(di, e)}
+            >
             {/* ── Mobilidade / Alongamento ── */}
-            {mobilityList.length > 0 && (
-              <div className="mb-3 rounded-lg border border-dashed border-sky-500/40 bg-sky-500/5 p-2 space-y-2">
+            {(() => {
+              const mobIds = mobilityList.map(({ ex, ei }) => rowIdOf(day.key)(ex, ei));
+              const draggingStrength = !!draggingId && strengthList.some(({ ex, ei }) => rowIdOf(day.key)(ex, ei) === draggingId);
+              const overMobility = !!dragOverId && (dragOverId === `${MOB_ZONE_PREFIX}${day.key}` || mobIds.includes(dragOverId));
+              if (!mobilityList.length) {
+                return draggingStrength ? (
+                  <MobilityDropArea
+                    dayKey={day.key}
+                    highlight={overMobility}
+                    className="mb-3 rounded-lg border-2 border-dashed border-sky-500/50 bg-sky-500/5 p-3 text-center text-xs font-semibold text-sky-500"
+                  >
+                    <StretchHorizontal className="inline w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                    Solte aqui para virar mobilidade
+                  </MobilityDropArea>
+                ) : null;
+              }
+              return (
+              <MobilityDropArea dayKey={day.key} highlight={draggingStrength && overMobility} className="mb-3 rounded-lg border border-dashed border-sky-500/40 bg-sky-500/5 p-2 space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
@@ -573,8 +652,27 @@ export function WorkoutsTab({
                   </div>
                 </div>
 
+                {draggingStrength && (
+                  <p className="text-[11px] font-semibold text-sky-500" aria-live="polite">
+                    {overMobility ? "Solte para mover para a mobilidade" : "Arraste até aqui para virar mobilidade"}
+                  </p>
+                )}
+                <SortableContext items={mobIds} strategy={verticalListSortingStrategy}>
                 {mobOpen[di] !== false && mobilityList.map(({ ex, ei }) => (
-                  <div key={(ex as any).__id ?? `mob-${ei}`} className="grid grid-cols-2 md:grid-cols-[1.8fr_0.8fr_0.8fr_1.4fr_auto] gap-2 items-end md:items-center rounded-lg border border-sky-500/20 bg-background/40 p-2">
+                  <SortableExerciseRow key={rowIdOf(day.key)(ex, ei)} id={rowIdOf(day.key)(ex, ei)} mobility className="flex items-start md:items-center gap-1 rounded-lg border border-sky-500/20 bg-background/40 p-2">
+                  {({ attributes, listeners }) => (<>
+                  <button
+                    type="button"
+                    {...attributes}
+                    {...listeners}
+                    className="text-muted-foreground hover:text-sky-500 p-0.5 cursor-grab active:cursor-grabbing touch-none self-center"
+                    title="Arrastar para reordenar (solte entre os de força para virar exercício de força)"
+                    aria-label="Arrastar mobilidade"
+                    data-testid="mobility-drag-handle"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </button>
+                  <div className="flex-1 min-w-0 grid grid-cols-2 md:grid-cols-[1.8fr_0.8fr_0.8fr_1.4fr_auto] gap-2 items-end md:items-center">
                     <div className="col-span-2 md:col-span-1 min-w-0">
                       <ExercisePickerInput
                         value={ex.name}
@@ -626,9 +724,13 @@ export function WorkoutsTab({
                       </button>
                     </div>
                   </div>
+                  </>)}
+                  </SortableExerciseRow>
                 ))}
-              </div>
-            )}
+                </SortableContext>
+              </MobilityDropArea>
+              );
+            })()}
 
             {/* ── Força ── */}
             {strengthList.length > 0 && (
@@ -644,13 +746,6 @@ export function WorkoutsTab({
               </div>
             )}
 
-            <DndContext
-              sensors={sensors}
-              collisionDetection={biSetCollision}
-              onDragStart={(e) => setDraggingId(String(e.active.id))}
-              onDragCancel={() => setDraggingId(null)}
-              onDragEnd={(e) => handleDragEnd(di, e)}
-            >
               <SortableContext
                 items={strengthList.map(({ ex, ei }) => (ex as any).__id ?? `${day.key}-${ei}`)}
                 strategy={verticalListSortingStrategy}
@@ -692,7 +787,7 @@ export function WorkoutsTab({
                 )}
               >
               {({ attributes, listeners }) => (<>
-                {draggingId && draggingId !== rowId && <BiSetDropZone rowId={rowId} full={!!group && group.size >= 4} />}
+                {draggingId && draggingId !== rowId && strengthList.some((s) => rowIdOf(day.key)(s.ex, s.ei) === draggingId) && <BiSetDropZone rowId={rowId} full={!!group && group.size >= 4} />}
                 <button
                   type="button"
                   {...attributes}
@@ -819,6 +914,20 @@ export function WorkoutsTab({
               );
             })}
               </SortableContext>
+              <DragOverlay dropAnimation={null}>
+                {(() => {
+                  const dragged = draggingId ? (day.exercises as Array<{ __id?: string; name?: string }>).find((e, i) => rowIdOf(day.key)(e, i) === draggingId) : null;
+                  if (!dragged) return null;
+                  const mob = isMobilityExercise(dragged);
+                  return (
+                    <div className={cn("flex w-fit items-center gap-2 rounded-lg border-2 bg-card px-3 py-2 text-sm font-semibold shadow-xl cursor-grabbing", mob ? "border-sky-500/70 text-sky-500" : "border-primary/70 text-foreground")} data-testid="drag-overlay">
+                      <GripVertical className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                      {mob ? <StretchHorizontal className="w-4 h-4" aria-hidden="true" /> : <Dumbbell className="w-4 h-4 text-primary" aria-hidden="true" />}
+                      <span className="truncate max-w-[260px]">{dragged.name || "Exercício sem nome"}</span>
+                    </div>
+                  );
+                })()}
+              </DragOverlay>
             </DndContext>
 
             <div className="flex flex-wrap gap-2 mt-1">
