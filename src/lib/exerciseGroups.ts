@@ -114,3 +114,41 @@ export function nextAfterRest(info: GroupInfo | null, hasSetsLeft: (i: number) =
   for (let i = info.start; i <= info.end; i++) if (hasSetsLeft(i)) return i;
   return null;
 }
+
+// ── Arrastar um exercício para cima do outro ─────────────────────────────────
+
+/**
+ * Soltou o exercício de força `from` em cima do `onto` (índices da lista de
+ * força): o arrastado vai para logo depois do outro (ou do fim do grupo dele)
+ * e os dois viram bi-set (ou o arrastado entra no grupo existente, até 4).
+ * Devolve a nova ordem da lista de força, ou null se não der para juntar.
+ */
+export function dropOntoForGroup<T extends Ex>(strength: T[], from: number, onto: number): T[] | null {
+  if (from === onto || !strength[from] || !strength[onto]) return null;
+  const target = strength[onto];
+  const info = groupInfoAt(strength, onto);
+  if (info && info.size >= MAX_GROUP_SIZE && strength[from].groupId !== info.groupId) return null;
+  const gid = info?.groupId || target.groupId || newGroupId();
+  const moving = { ...strength[from], groupId: gid } as T;
+  const rest = strength.filter((_, i) => i !== from);
+  const targetPos = rest.indexOf(target);
+  // Fim do grupo do alvo, já sem o arrastado.
+  let insertAt = targetPos + 1;
+  while (insertAt < rest.length && info && rest[insertAt]?.groupId === info.groupId) insertAt++;
+  const out = [...rest.slice(0, insertAt), moving, ...rest.slice(insertAt)];
+  return out.map((ex) => (ex === target && ex.groupId !== gid ? ({ ...ex, groupId: gid } as T) : ex));
+}
+
+/**
+ * Descansos do grupo: `between` = o que o coach pôs nos exercícios do meio
+ * (vazio/0 = sem descanso entre eles); `after` = o do último (para recomeçar).
+ */
+export function groupRests(rawRests: Array<string | null | undefined>, info: GroupInfo, afterResolved?: string | null): { between: string | null; after: string | null } {
+  const clean = (v: unknown) => {
+    const t = String(v ?? "").trim();
+    return !t || /^0+\s*(s|seg|segundos?)?$/i.test(t) ? null : t;
+  };
+  let between: string | null = null;
+  for (let i = info.start; i < info.end && !between; i++) between = clean(rawRests[i]);
+  return { between, after: clean(afterResolved ?? rawRests[info.end]) };
+}

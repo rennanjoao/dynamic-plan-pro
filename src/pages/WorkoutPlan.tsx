@@ -17,7 +17,7 @@ import WorkoutPeriodizationView from "@/components/student/WorkoutPeriodizationV
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
-import { groupInfoAt } from "@/lib/exerciseGroups";
+import { groupInfoAt, groupRests } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
 import WorkoutMode from "@/components/student/WorkoutMode";
 import WorkoutHistory from "@/components/student/WorkoutHistory";
@@ -404,15 +404,17 @@ export default function WorkoutPlan() {
                   ? resolveExerciseInWeek(raw, { ...(effectivePeriodization ?? {}), enabled: true, weeks }, currentWeek, day.key, fullIdx)
                   : raw));
                 const groupList = strengthRows.map(({ raw }) => raw as { groupId?: string });
+                // Descanso entre os exercícios do bi-set: o que o coach pôs no exercício (não a semana).
+                const rawRests = strengthRows.map(({ raw }) => (raw as { rest?: string }).rest);
                 return strengthRows.map((_, idx) => {
                 // Mesma regra do Modo Treino: exceção da semana > semana > exercício.
                 const ex = resolved[idx];
                 // Bi-set: os cards ficam juntos; descanso só no último.
                 const group = groupInfoAt(groupList, idx);
-                const groupRest = group ? resolved[group.end]?.rest : null;
+                const gr = group ? groupRests(rawRests, group, resolved[group.end]?.rest) : null;
                 return (
                 <Fragment key={idx}>
-                {group?.pos === 0 && <ExerciseGroupHeader size={group.size} rest={groupRest} />}
+                {group?.pos === 0 && <ExerciseGroupHeader size={group.size} rest={gr?.after} between={gr?.between} />}
                 <div
                   id={`workout-${day.key}-exercise-${slug(ex.name)}`}
                   className={cn("bg-background border border-border/50 rounded-lg p-3", groupCardClass(group))}
@@ -429,7 +431,7 @@ export default function WorkoutPlan() {
                     const vSets = ex.sets;
                     const vReps = ex.reps;
                     const vCadence = ex.cadence;
-                    const vRest = group && group.pos < group.size - 1 ? "sem" : ex.rest;
+                    const vRest = group && group.pos < group.size - 1 ? gr?.between ?? "sem" : ex.rest;
                     return (
                       <>
                         {wm && (
