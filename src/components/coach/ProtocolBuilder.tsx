@@ -1149,7 +1149,7 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
               })()}
             </TabsList>
             <TabsContent value="macros" className="mt-4"><MacrosTab payload={payload} setPayload={updatePayload} onEditWeek={goToWeekStrip} studentCtx={studentCtx} /></TabsContent>
-            <TabsContent value="guidelines" className="mt-4"><GuidelinesTab payload={payload} setPayload={updatePayload} coachId={coachId} onOpenTemplateLibrary={() => setLibraryOpen(true)} /></TabsContent>
+            <TabsContent value="guidelines" className="mt-4"><GuidelinesTab payload={payload} setPayload={updatePayload} coachId={coachId} studentId={studentId} onOpenTemplateLibrary={() => setLibraryOpen(true)} /></TabsContent>
             {/* Com a Semana corrida aberta, a aba fica montada (escondida) ao trocar de aba:
                 antes, ir para Dieta/Macros desmontava o editor e a edição sumia. */}
             <TabsContent value="workouts" className="mt-4 data-[state=inactive]:hidden" forceMount={busyMounted ? true : undefined}>
