@@ -724,7 +724,9 @@ export function WorkoutsTab({
                           exerciseName={ex.name}
                           gifKey={(ex as any).gifKey}
                           value={subs}
-                          onChange={(next) => updEx(di, ei, { allowed_substitutes: next } as any)}
+                          onChange={(next, notes) => updEx(di, ei, { allowed_substitutes: next, ...(notes ? { substitute_notes: notes } : {}) })}
+                          notes={(ex as { substitute_notes?: Record<string, string> }).substitute_notes}
+                          onNotesChange={(notes) => updEx(di, ei, { substitute_notes: notes })}
                           open={altOpen === rowId}
                           onOpenChange={(v) => setAltOpen(v ? rowId : null)}
                         />

@@ -49,6 +49,9 @@ export const ExerciseSchema = z.object({
   // Opcional e vazio por padrão: quando vazio, o aluno mantém o comportamento
   // atual de troca livre por grupo muscular no Modo Treino.
   allowed_substitutes: z.array(z.string()).optional().default([]),
+  // Obs do coach para cada alternativa (chave do exercício da biblioteca → texto).
+  // O aluno vê ao trocar para essa alternativa no Modo Treino.
+  substitute_notes: z.record(z.string()).optional(),
   // Mobilidade/alongamento: exercícios marcados NÃO entram na lista principal
   // do treino do aluno — são exibidos num bloco separado ("Mobilidade e
   // Alongamento"). Itens antigos, sem o campo, seguem como treino de força.

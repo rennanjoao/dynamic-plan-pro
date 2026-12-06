@@ -269,7 +269,9 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
   }).map((ex: any, idx: number) => {
     const sw = swapMap[`${day?.key}::${idx}`];
     // Trocou o exercício: o áudio do coach era do exercício original, não toca.
-    return sw ? { ...ex, name: sw.name, gifKey: sw.gifKey, audioPath: undefined, swappedFrom: dayExercises[idx]?.name } : ex;
+    // A obs vem da alternativa, se o coach escreveu uma para ela.
+    const subNote = sw?.gifKey ? (ex.substitute_notes as Record<string, string> | undefined)?.[sw.gifKey] : undefined;
+    return sw ? { ...ex, name: sw.name, gifKey: sw.gifKey, audioPath: undefined, notes: subNote || ex.notes, swappedFrom: dayExercises[idx]?.name } : ex;
   });
   const exerciseNames: string[] = exercises.map((e: { name: string }) => e.name);
   const exerciseNamesKey = exerciseNames.join("|");
@@ -1277,8 +1279,13 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                   }}
                   className="w-full flex items-center gap-3 p-2 rounded-xl border border-white/10 hover:border-primary/60 text-left"
                 >
-                  <img src={opt.url} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" loading="lazy" />
-                  <span className="text-sm font-bold">{opt.displayName}</span>
+                  <img src={opt.url} alt="" className="w-16 h-16 rounded-lg object-contain bg-white shrink-0" loading="lazy" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold">{opt.displayName}</span>
+                    {(currentEx as { substitute_notes?: Record<string, string> } | undefined)?.substitute_notes?.[opt.key] && (
+                      <span className="block text-[11px] text-white/60 leading-snug mt-0.5">{(currentEx as { substitute_notes?: Record<string, string> }).substitute_notes![opt.key]}</span>
+                    )}
+                  </span>
                 </button>
               ))
             )}
