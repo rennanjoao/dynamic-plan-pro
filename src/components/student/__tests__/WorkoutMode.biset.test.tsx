@@ -23,7 +23,7 @@ vi.mock("@/lib/exerciseLibrary", () => ({ getLibraryEntry: async () => null, lis
 vi.mock("../WorkoutShareCard", () => ({ default: () => null }));
 
 const workout = [{ key: "A", exercises: [
-  { name: "Supino", sets: "3", reps: "10", rest: "60s", groupId: "g1" },
+  { name: "Supino", sets: "3", reps: "10", rest: "", groupId: "g1" },
   { name: "Crucifixo", sets: "3", reps: "12", rest: "60s", groupId: "g1" },
   { name: "Tríceps", sets: "3", reps: "12", rest: "60s" },
 ] }];
@@ -51,5 +51,18 @@ describe("Modo Treino — bi-set", () => {
     await waitFor(() => expect(h.registerSet).toHaveBeenLastCalledWith(expect.objectContaining({ exerciseName: "Crucifixo", setNumber: 1 })));
     // No último do bi-set fica no mesmo exercício (descanso).
     expect(screen.getByTestId("workout-mode-biset")).toHaveTextContent("Bi-set 2/2");
+  });
+
+  it("com descanso entre eles (20s): descansa no 1º e o selo avisa", async () => {
+    const w = [{ key: "A", exercises: [
+      { name: "Supino", sets: "3", reps: "10", rest: "20s", groupId: "g1" },
+      { name: "Crucifixo", sets: "3", reps: "12", rest: "40s", groupId: "g1" },
+    ] }];
+    render(<WorkoutMode workouts={w} userId="u1" initialWeek={0} periodization={{ enabled: false }} onClose={() => {}} />);
+    expect(await screen.findByTestId("workout-mode-biset")).toHaveTextContent("descanse 20s e vá para Crucifixo");
+    await lift(30);
+    await waitFor(() => expect(h.toast).toHaveBeenCalledWith("Descanse 20s e vá para Crucifixo", expect.anything()));
+    // Continua no 1º enquanto descansa os 20s.
+    expect(screen.getByTestId("workout-mode-biset")).toHaveTextContent("Bi-set 1/2");
   });
 });

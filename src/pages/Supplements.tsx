@@ -22,6 +22,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import PreviewModeBar from "@/components/student/PreviewModeBar";
 import { useStudentViewCoachIdentity } from "@/hooks/useCoachIdentity";
 import { coachOf } from "@/lib/coachWords";
+import { previewPayload } from "@/lib/coachPreview";
 
 // ─── Card interno recolhível ─────────────────────────────────────────────────
 // Cada diretriz vive dentro de um card que inicia minimizado; o aluno clica
@@ -109,6 +110,7 @@ export default function Supplements() {
         : { data: null };
       const draft = draftRow?.payload as Record<string, unknown> | null | undefined;
       const pPayload =
+        previewPayload(draftPreview, userId) ??
         (draftPreview && draft && Object.keys(draft).length > 0
           ? draft
           : (protocol?.payload as Record<string, unknown> | null)) ?? null;

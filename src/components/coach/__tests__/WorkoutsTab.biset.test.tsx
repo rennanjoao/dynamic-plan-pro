@@ -56,7 +56,7 @@ describe("construtor — bi-set", () => {
     const setPayload = setup([ex("a1", "Supino", { groupId: "g1" }), ex("a2", "Crucifixo", { groupId: "g1" }), ex("a3", "Tríceps")]);
     const header = screen.getByTestId("biset-header");
     expect(header).toHaveTextContent("Bi-set");
-    expect(header).toHaveTextContent("sem descanso entre eles");
+    expect(header).toHaveTextContent("descanso do 1º = entre eles");
     await userEvent.click(within(header).getByTestId("biset-unlink"));
     const exs = setPayload.mock.calls[0][0].workouts[0].exercises;
     expect(exs.every((e: { groupId?: string }) => !e.groupId)).toBe(true);

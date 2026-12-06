@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
 import { queryKeys } from "@/lib/queryKeys";
+import { previewPayload } from "@/lib/coachPreview";
 
 export interface Anamnesis {
   id: string;
@@ -110,6 +111,13 @@ export function useStudentData(explicitStudentId?: string) {
         .limit(1)
         .maybeSingle();
       if (error) throw error;
+      // Prévia do coach: o protocolo que está na tela dele (mesmo sem publicar/salvar).
+      const live = previewPayload(draftPreview, studentId);
+      if (live) {
+        return data
+          ? { ...(data as unknown as Protocol), persisted_draft: live }
+          : ({ id: "preview", student_id: studentId!, title: "Prévia", html_content: "", payload: live, persisted_draft: live, active: true, updated_at: new Date().toISOString() } as Protocol);
+      }
       if (!data) return null;
       if (!draftPreview) return data as unknown as Protocol;
       const { data: draft, error: draftError } = await sb

@@ -154,7 +154,8 @@ export function estimateWorkout(exercises: ExLike[]): WorkoutEstimate {
   let hi = 0;
   valid.forEach((e, i) => {
     const g = groupInfoAt(valid, i);
-    const r = estimateExercise(e, !!g && g.pos < g.size - 1);
+    // Do meio do bi-set: só conta o descanso que o coach pôs (entre os exercícios).
+    const r = estimateExercise(e, !!g && g.pos < g.size - 1 && !parseRestTime(e.rest).length);
     lo += r.minSeconds; hi += r.maxSeconds;
   });
   const minMinutes = Math.round(lo / 60);

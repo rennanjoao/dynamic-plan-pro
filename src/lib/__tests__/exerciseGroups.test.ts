@@ -60,12 +60,37 @@ describe("bi-set: regras", () => {
 
   it("duração: no bi-set não conta descanso entre os exercícios", () => {
     const solo = estimateWorkout([ex("A", undefined, { sets: "3", reps: "10", rest: "60s" }), ex("B", undefined, { sets: "3", reps: "10", rest: "60s" })]);
-    const biset = estimateWorkout([ex("A", "g", { sets: "3", reps: "10", rest: "60s" }), ex("B", "g", { sets: "3", reps: "10", rest: "60s" })]);
+    const biset = estimateWorkout([ex("A", "g", { sets: "3", reps: "10", rest: "" }), ex("B", "g", { sets: "3", reps: "10", rest: "60s" })]);
     expect(biset.minMinutes).toBeLessThan(solo.minMinutes);
   });
 
   it("o protocolo guarda o groupId", () => {
     const p = ProtocolPayloadSchema.parse({ setup: { split: "A", mealsCount: 4, carbCycle: false }, workouts: [{ key: "A", exercises: [ex("A", "g")] }] });
     expect(p.workouts[0].exercises[0].groupId).toBe("g");
+  });
+});
+
+import { dropOntoForGroup, groupRests } from "@/lib/exerciseGroups";
+
+describe("bi-set: arrastar e descanso entre eles", () => {
+  it("soltar um exercício em cima do outro: vai para logo depois dele e vira bi-set", () => {
+    const list = [ex("A"), ex("B"), ex("C"), ex("D")];
+    const out = dropOntoForGroup(list, 3, 0)!;
+    expect(out.map((e) => e.name)).toEqual(["A", "D", "B", "C"]);
+    expect(out[0].groupId).toBeTruthy();
+    expect(out[1].groupId).toBe(out[0].groupId);
+    expect(out[2].groupId).toBeUndefined();
+    // arrastar para cima de quem já está em bi-set: entra no fim do grupo (tri-set)
+    const tri = dropOntoForGroup(out, 3, 0)!;
+    expect(tri.map((e) => e.name)).toEqual(["A", "D", "C", "B"]);
+    expect(new Set(tri.slice(0, 3).map((e) => e.groupId)).size).toBe(1);
+    expect(dropOntoForGroup(list, 1, 1)).toBeNull();
+  });
+
+  it("descanso entre eles vem dos do meio; o do último é para recomeçar", () => {
+    const info = { start: 0, end: 1, pos: 0, size: 2, groupId: "g" };
+    expect(groupRests(["20s", "40s"], info)).toEqual({ between: "20s", after: "40s" });
+    expect(groupRests(["", "60s"], info)).toEqual({ between: null, after: "60s" });
+    expect(groupRests(["0", "60s"], info, "90s")).toEqual({ between: null, after: "90s" });
   });
 });
