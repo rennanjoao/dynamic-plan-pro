@@ -12,12 +12,15 @@
 // periodização (PeriodizationGuideDrawer).
 
 import { type ReactNode, useState } from "react";
-import { ArrowRight, BookOpenText, Check, Flame, RotateCcw, Target, X } from "lucide-react";
+import { ArrowRight, BookOpenText, Check, Flame, RotateCcw, Target, TrendingUp, X } from "lucide-react";
+import { StrengthProgression } from "@/components/student/LoadProgressionGuide";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { GuideCallout, GuideChip, GuideShell } from "@/components/student/GuideParts";
 import {
   GOLDEN_RULES,
+  LOAD_SECTION,
+  PROGRESSION_RANGE,
   RULES_INTRO,
   RULES_OBVIOUS_TITLE,
   type GoldenRuleKey,
@@ -93,8 +96,12 @@ function RuleVisual({ ruleKey }: { ruleKey: GoldenRuleKey }) {
 
 // ───────────────────────────── Conteúdo ─────────────────────────────
 
-/** As 3 regras de ouro — reutilizadas na aba "Regras" do guia unificado. */
-export function WorkoutRulesContent() {
+/**
+ * As 3 regras de ouro — reutilizadas na aba "Regras" do guia unificado.
+ * `withLoad`: acrescenta "Como subir a carga" (no guia sem periodização; com
+ * periodização isso já tem aba própria).
+ */
+export function WorkoutRulesContent({ withLoad = false }: { withLoad?: boolean } = {}) {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground leading-relaxed">{RULES_INTRO}</p>
@@ -135,6 +142,30 @@ export function WorkoutRulesContent() {
             </AccordionItem>
           );
         })}
+        {withLoad && (
+          <AccordionItem value="subir-carga" className="rounded-xl border border-border bg-card px-3" data-testid="guide-load-item">
+            <AccordionTrigger className="py-3 text-left hover:no-underline gap-2">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <TrendingUp className="w-4 h-4" aria-hidden />
+                </span>
+                <div className="min-w-0 space-y-1.5">
+                  <p className="text-sm font-bold leading-tight">{GOLDEN_RULES.length + 1}. {LOAD_SECTION.title}</p>
+                  <div className="flex flex-wrap gap-1">
+                    <GuideChip>Vale a última série</GuideChip>
+                    <GuideChip>Bateu o topo? Sobe</GuideChip>
+                  </div>
+                </div>
+              </div>
+            </AccordionTrigger>
+            <AccordionContent className="space-y-2.5">
+              <GuideCallout tone="info" title={LOAD_SECTION.title}>
+                {LOAD_SECTION.general} Use a faixa de repetições que está na sua ficha; o exemplo abaixo usa {PROGRESSION_RANGE.min} a {PROGRESSION_RANGE.top}.
+              </GuideCallout>
+              <StrengthProgression />
+            </AccordionContent>
+          </AccordionItem>
+        )}
       </Accordion>
     </div>
   );
@@ -161,10 +192,10 @@ export function WorkoutGuideDrawer({ trigger, className }: WorkoutGuideDrawerPro
       open={open}
       onOpenChange={setOpen}
       title="Guia Rápido: Como ler o seu treino"
-      description="Guia rápido com as regras de ouro: Série Zero, falha técnica e o que fazer ao faltar um treino."
+      description="Guia rápido com as regras de ouro: Série Zero, falha técnica, o que fazer ao faltar um treino e como subir a carga."
       trigger={trigger ?? defaultTrigger}
     >
-      <WorkoutRulesContent />
+      <WorkoutRulesContent withLoad />
     </GuideShell>
   );
 }
