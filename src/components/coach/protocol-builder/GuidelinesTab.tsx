@@ -10,7 +10,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
-import { ChevronDown, Trash2, Plus, Sparkles, Pill } from "lucide-react";
+import { ChevronDown, Trash2, Plus, Sparkles, Pill, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ProtocolPayload, SUPPLEMENT_PURCHASE_TYPES } from "@/lib/protocolSchema";
@@ -21,13 +21,15 @@ import {
 } from "@/lib/supplementPurchase";
 import { GuidelinesTemplateQuickPicker } from "@/components/coach/GuidelinesTemplateQuickPicker";
 import { ModelsMenu } from "./ModelsMenu";
+import { SupplementCopyDialog } from "./SupplementCopyDialog";
+import { mergeSupplements, type StudentSupplements } from "@/lib/supplementCopy";
 
 /**
  * GuidelinesTab + SupplementsSection — extraídos de ProtocolBuilder.tsx
  * sem qualquer mudança de comportamento. Mantidos juntos por acoplamento direto
  * (SupplementsSection é renderizado dentro do GuidelinesTab).
  */
-export function GuidelinesTab({ payload, setPayload, coachId = null, onOpenTemplateLibrary }: { payload: ProtocolPayload; setPayload: (p: ProtocolPayload) => void; coachId?: string | null; onOpenTemplateLibrary?: () => void }) {
+export function GuidelinesTab({ payload, setPayload, coachId = null, studentId = null, onOpenTemplateLibrary }: { payload: ProtocolPayload; setPayload: (p: ProtocolPayload) => void; coachId?: string | null; studentId?: string | null; onOpenTemplateLibrary?: () => void }) {
   const upd = (k: keyof ProtocolPayload["guidelines"], v: string) => setPayload({ ...payload, guidelines: { ...payload.guidelines, [k]: v } });
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({
     training: false, diet: false, weekOrganization: false, supplementation: false,
@@ -84,7 +86,7 @@ export function GuidelinesTab({ payload, setPayload, coachId = null, onOpenTempl
           </div>
         );
       })}
-      <SupplementsSection payload={payload} setPayload={setPayload} />
+      <SupplementsSection payload={payload} setPayload={setPayload} coachId={coachId} studentId={studentId} />
     </Card>
   );
 }
@@ -158,10 +160,27 @@ const legacyTimingOf = (raw: unknown, known: string[]) => {
 function SupplementsSection({
   payload,
   setPayload,
+  coachId = null,
+  studentId = null,
 }: {
   payload: ProtocolPayload;
   setPayload: (p: ProtocolPayload) => void;
+  coachId?: string | null;
+  studentId?: string | null;
 }) {
+  const [copyOpen, setCopyOpen] = useState(false);
+  // "Desfazer" do toast: volta só os suplementos, sobre o protocolo como estiver na hora.
+  const latest = useRef(payload);
+  latest.current = payload;
+  const copyFrom = (src: StudentSupplements, picked: Set<number>, mode: "add" | "replace") => {
+    const before = { supplements: payload.supplements ?? [], supplementCombos: payload.supplementCombos ?? [] };
+    const merged = mergeSupplements(before, src, picked, mode);
+    setPayload({ ...payload, ...merged });
+    setCopyOpen(false);
+    toast.success(`${picked.size} suplemento${picked.size === 1 ? "" : "s"} de ${src.name} ${mode === "add" ? "adicionado" : "colocado"}${picked.size === 1 ? "" : "s"}. Revise e publique.`, {
+      action: { label: "Desfazer", onClick: () => setPayload({ ...latest.current, ...before }) },
+    });
+  };
   const supplements = payload.supplements ?? [];
   const combos = payload.supplementCombos ?? [];
 
@@ -602,11 +621,26 @@ function SupplementsSection({
           >
             <Sparkles className="w-3 h-3 mr-1" /> Criar combo
           </Button>
+          {coachId && studentId && (
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setCopyOpen(true)} data-testid="supplement-copy-open">
+              <Copy className="w-3 h-3 mr-1" /> Copiar de outro aluno
+            </Button>
+          )}
           <Button variant="outline" size="sm" className="h-7 text-xs" onClick={addSupplement}>
             <Plus className="w-3 h-3 mr-1" /> Suplemento
           </Button>
         </div>
       </div>
+      {copyOpen && coachId && studentId && (
+        <SupplementCopyDialog
+          open={copyOpen}
+          onOpenChange={setCopyOpen}
+          coachId={coachId}
+          studentId={studentId}
+          current={(payload.supplements ?? []).filter((s) => String(s?.name ?? "").trim())}
+          onConfirm={copyFrom}
+        />
+      )}
 
       {supplements.length > 0 && (
         <p className="text-[11px] text-muted-foreground">
