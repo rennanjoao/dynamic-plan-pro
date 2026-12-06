@@ -22,6 +22,7 @@ import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { PageLoader } from "@/components/ui/PageLoader";
 import PreviewModeBar from "@/components/student/PreviewModeBar";
 import PreviousProtocolButton from "@/components/student/PreviousProtocolButton";
+import { previewPayload } from "@/lib/coachPreview";
 
 
 export default function DynamicRoutine() {
@@ -54,7 +55,7 @@ export default function DynamicRoutine() {
       const { data: draft } = draftPreview && protocol?.id
         ? await supabase.from("protocol_drafts").select("payload").eq("protocol_id", protocol.id).maybeSingle()
         : { data: null };
-      const effective = draft?.payload ?? protocol?.payload;
+      const effective = previewPayload(draftPreview, userId) ?? draft?.payload ?? protocol?.payload;
       if (effective && Object.keys(effective as object).length > 0) {
         return {
           diet_strategy_json: effective,

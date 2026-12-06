@@ -114,6 +114,7 @@ import {
   deleteRemoteNewDraft, fetchRemoteNewDraft, pickNewestDraft, saveRemoteNewDraft, withTimeout,
   type NewProtocolDraft,
 } from "@/lib/protocolNewDraft";
+import { stashCoachPreview } from "@/lib/coachPreview";
 
 interface Props {
   studentId: string;
@@ -1037,7 +1038,11 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
                 size="sm"
                 variant="outline"
                 className="h-11 sm:h-9 flex-col sm:flex-row gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs px-1 sm:px-3"
-                onClick={() => window.open(`/student-area?previewAs=${studentId}&draftPreview=1`, "_blank")}
+                onClick={() => {
+                  // A prévia mostra o que está na tela agora (rascunho sem publicar, ainda sem salvar ou aluno novo).
+                  stashCoachPreview(studentId, payloadRef.current ?? payload, name);
+                  window.open(`/student-area?previewAs=${studentId}&draftPreview=1`, "_blank");
+                }}
                 title="Ver como aluno"
               >
                 <Eye className="w-3.5 h-3.5" />

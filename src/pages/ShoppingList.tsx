@@ -44,6 +44,7 @@ import {
 } from "@/lib/shoppingListAgg";
 import { formatDatePtBR } from "@/lib/formatDate";
 import { localDateKey } from "@/lib/dateOnly";
+import { previewPayload } from "@/lib/coachPreview";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -756,8 +757,9 @@ export default function ShoppingList() {
       const { data: draft } = draftPreview && p?.id
         ? await supabase.from("protocol_drafts").select("payload").eq("protocol_id", p.id).maybeSingle()
         : { data: null };
-      const effectivePayload = draft?.payload ?? p?.payload;
-      setProtocol(p ? { ...p, payload: effectivePayload } : p);
+      const live = previewPayload(draftPreview, uid);
+      const effectivePayload = live ?? draft?.payload ?? p?.payload;
+      setProtocol(p ? { ...p, payload: effectivePayload } : live ? { id: "preview", payload: live, name: "Prévia", updated_at: null } as never : p);
 
       if (p?.id) {
         setProtocolId(p.id);
