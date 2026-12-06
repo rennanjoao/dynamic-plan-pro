@@ -195,6 +195,14 @@ function sanitizeExercise(raw: unknown): Record<string, unknown> | null {
     const id = asStr(out.__id);
     if (id) out.__id = id; else delete out.__id;
   }
+  if ("substitute_notes" in out) {
+    const src = out.substitute_notes;
+    const clean: Record<string, string> = {};
+    if (src && typeof src === "object" && !Array.isArray(src)) {
+      for (const [k, v] of Object.entries(src as Record<string, unknown>)) { const t = asStr(v); if (k && t) clean[k] = t; }
+    }
+    if (Object.keys(clean).length) out.substitute_notes = clean; else delete out.substitute_notes;
+  }
   out.allowed_substitutes = Array.isArray(out.allowed_substitutes)
     ? (out.allowed_substitutes as unknown[]).map(asStr).filter(Boolean)
     : [];

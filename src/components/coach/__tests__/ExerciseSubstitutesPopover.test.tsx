@@ -50,7 +50,7 @@ describe("trial alternative confirmation", () => {
     const onChange = vi.fn();
     render(<ExerciseSubstitutesPopover coachId="professional" exerciseName="Supino reto" value={["supino_halteres"]} onChange={onChange} />);
     await userEvent.click(screen.getByRole("button", { name: "Alternativas para Supino reto" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Remover supino halteres" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Remover / }));
     expect(onChange).toHaveBeenCalledWith([]);
     expect(confirmSubstitutionPreference).not.toHaveBeenCalled();
   });

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Repeat2, X, RefreshCw, Plus } from "lucide-react";
+import { Repeat2, X, RefreshCw, Plus, Maximize2 } from "lucide-react";
+import { ExerciseGifDialog } from "@/components/shared/ExerciseGifDialog";
 import { cn } from "@/lib/utils";
 import { searchExerciseLibrary, getLibraryEntry } from "@/lib/exerciseLibrary";
 import { getExerciseAlternatives, getSubstitutionSourceKey } from "@/lib/exerciseSubstitutionSuggestions";
@@ -17,12 +18,19 @@ interface Props {
   exerciseName: string;
   gifKey?: string;
   value: string[];
-  onChange: (next: string[]) => void;
+  /** Muda as alternativas; `notes` vem junto já sem as obs das alternativas tiradas. */
+  onChange: (next: string[], notes?: Record<string, string>) => void;
+  /** Obs do coach para cada alternativa (o aluno vê ao trocar). */
+  notes?: Record<string, string>;
+  onNotesChange?: (next: Record<string, string>) => void;
   open?: boolean;
   onOpenChange?: (v: boolean) => void;
 }
 
-export function ExerciseSubstitutesPopover({ coachId, exerciseName, gifKey, value, onChange, open: openProp, onOpenChange }: Props) {
+export function ExerciseSubstitutesPopover({ coachId, exerciseName, gifKey, value, onChange, notes, onNotesChange, open: openProp, onOpenChange }: Props) {
+  // GIF/nome das alternativas escolhidas (resolvidos pela biblioteca) e GIF em tela grande.
+  const [entries, setEntries] = useState<Record<string, { displayName: string; url: string }>>({});
+  const [zoom, setZoom] = useState<{ displayName: string; url: string } | null>(null);
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
   const setOpen = (v: boolean) => {
@@ -80,6 +88,30 @@ export function ExerciseSubstitutesPopover({ coachId, exerciseName, gifKey, valu
     return () => { alive = false; };
   }, [open, query]);
 
+  useEffect(() => {
+    if (!open) return;
+    const missing = (value ?? []).filter((k) => !entries[k]);
+    if (!missing.length) return;
+    let alive = true;
+    Promise.all(missing.map((k) => getLibraryEntry(undefined, k).catch(() => null))).then((list) => {
+      if (!alive) return;
+      setEntries((prev) => {
+        const next = { ...prev };
+        list.forEach((e, i) => { if (e) next[missing[i]] = { displayName: e.displayName, url: e.url }; });
+        return next;
+      });
+    });
+    return () => { alive = false; };
+  }, [open, value, entries]);
+
+  const removeAlternative = (k: string) => {
+    const next = selected.filter((key) => key !== k);
+    if (!notes || !(k in notes)) { onChange(next); return; }
+    const nextNotes = { ...notes };
+    delete nextNotes[k];
+    onChange(next, nextNotes);
+  };
+
   const available = useMemo(() => alternatives.filter((s) => !selected.includes(s.key)), [alternatives, selected]);
   const suggested = manualSuggestion && !selected.includes(manualSuggestion.key) ? manualSuggestion : available[suggestionIndex % Math.max(available.length, 1)];
   const visible = (query.trim().length >= 2 ? suggestions : alternatives).filter((s) =>
@@ -130,14 +162,17 @@ export function ExerciseSubstitutesPopover({ coachId, exerciseName, gifKey, valu
           {selected.length > 0 && <span className="absolute right-0 top-0 text-[9px] font-bold">{selected.length}</span>}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[320px] max-w-[calc(100vw-2rem)] p-3 space-y-3">
+      <PopoverContent align="start" className="w-[360px] max-w-[calc(100vw-2rem)] max-h-[80vh] overflow-y-auto p-3 space-y-3">
         <p className="text-xs font-semibold text-foreground">Alternativas para a aluna</p>
         <div className="border-b border-border pb-3 space-y-2">
           <p className="text-[11px] font-semibold text-primary">{suggested === manualSuggestion ? "Escolhida por você" : suggested?.learned ? "Aprendida das suas escolhas" : "Sugestão da biblioteca · teste"}</p>
           {loading ? <p className="text-xs text-muted-foreground" role="status">Buscando alternativa…</p> : suggested ? (
             <>
               <div className="flex items-center gap-2">
-                <img src={suggested.url} alt="" className="w-12 h-12 shrink-0 rounded object-cover bg-muted" />
+                <button type="button" onClick={() => setZoom({ displayName: suggested.displayName, url: suggested.url })} className="group relative w-16 h-16 shrink-0 overflow-hidden rounded bg-white" aria-label={`Ver GIF de ${suggested.displayName}`} title="Ver GIF grande">
+                  <img src={suggested.url} alt="" className="h-full w-full object-contain" />
+                  <span className="absolute inset-0 hidden items-center justify-center bg-black/40 group-hover:flex"><Maximize2 className="w-3.5 h-3.5 text-white" /></span>
+                </button>
                 <div className="min-w-0">
                   <p className="text-xs font-medium break-words">{suggested.displayName}</p>
                   <p className="text-[10px] text-muted-foreground">Grupo: {suggested.primaryMuscleGroup ? MUSCLE_GROUP_LABELS[suggested.primaryMuscleGroup] : "—"}</p>
@@ -152,24 +187,63 @@ export function ExerciseSubstitutesPopover({ coachId, exerciseName, gifKey, valu
           ) : <p className="text-[11px] text-muted-foreground">{failed ? "Não foi possível carregar as alternativas." : "Sem sugestão para este exercício. Busque uma alternativa abaixo."}</p>}
         </div>
         {selected.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {selected.map((k) => (
-              <span key={k} className="flex items-center gap-1 text-[10px] rounded border border-primary/40 bg-primary/10 text-primary px-2 py-0.5 max-w-full">
-                <span className="break-words min-w-0">{alternatives.find((e) => e.key === k)?.displayName ?? k.replace(/_/g, " ")}</span>
-                <Button type="button" size="icon" variant="ghost" className="h-6 w-6 shrink-0" disabled={saving} onClick={() => onChange(selected.filter((key) => key !== k))} aria-label={`Remover ${k.replace(/_/g, " ")}`}><X className="w-3 h-3" /></Button>
-              </span>
-            ))}
-          </div>
+          <ul className="space-y-2" data-testid="substitutes-selected">
+            {selected.map((k) => {
+              const alt = alternatives.find((e) => e.key === k);
+              const info = entries[k] ?? (alt ? { displayName: alt.displayName, url: alt.url } : null);
+              const label = info?.displayName ?? k.replace(/_/g, " ");
+              return (
+                <li key={k} className="rounded-lg border border-primary/40 bg-primary/5 p-1.5 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    {info?.url ? (
+                      <button type="button" onClick={() => setZoom({ displayName: label, url: info.url })} className="group relative h-12 w-12 shrink-0 overflow-hidden rounded bg-white" aria-label={`Ver GIF de ${label}`} title="Ver GIF grande">
+                        <img src={info.url} alt="" className="h-full w-full object-contain" />
+                        <span className="absolute inset-0 hidden items-center justify-center bg-black/40 group-hover:flex"><Maximize2 className="w-3.5 h-3.5 text-white" /></span>
+                      </button>
+                    ) : <span className="h-12 w-12 shrink-0 rounded bg-muted" aria-hidden="true" />}
+                    <span className="flex-1 min-w-0 text-xs font-medium text-primary break-words">{label}</span>
+                    <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" disabled={saving} onClick={() => removeAlternative(k)} aria-label={`Remover ${label}`}><X className="w-3.5 h-3.5" /></Button>
+                  </div>
+                  {onNotesChange && (
+                    <Input
+                      value={notes?.[k] ?? ""}
+                      onChange={(e) => {
+                        const next = { ...(notes ?? {}) };
+                        const t = e.target.value;
+                        if (t) next[k] = t.slice(0, 300); else delete next[k];
+                        onNotesChange(next);
+                      }}
+                      placeholder="Obs desta alternativa (o aluno vê ao trocar)"
+                      aria-label={`Observação de ${label}`}
+                      className="h-8 text-base md:text-xs"
+                      data-testid="substitute-note"
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
         <Input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar exercício…" aria-label="Buscar alternativa" className="h-8 text-xs" disabled={saving} />
-        <div className="max-h-[180px] overflow-y-auto space-y-0.5">
+        <div className="max-h-[220px] overflow-y-auto space-y-0.5">
           {loading || searchLoading ? <p className="text-[11px] text-muted-foreground py-2" role="status">Carregando…</p> : visible.length === 0 ? (
             <p className="text-[11px] text-muted-foreground py-2 text-center">Nenhuma alternativa disponível.</p>
-          ) : visible.map((s) => (
-            <Button key={s.key} type="button" variant="ghost" disabled={saving} onClick={() => void pickAlternative(s.key)} className="w-full justify-start h-auto text-left text-[11px] px-2 py-1.5 whitespace-normal break-words">{replacing ? `Selecionar ${s.displayName}` : s.displayName}</Button>
-          ))}
+          ) : visible.map((s) => {
+            const url = (s as { url?: string }).url;
+            return (
+              <div key={s.key} className="flex items-center gap-1.5">
+                {url && (
+                  <button type="button" onClick={() => setZoom({ displayName: s.displayName, url })} className="h-10 w-10 shrink-0 overflow-hidden rounded bg-white" aria-label={`Ver GIF de ${s.displayName}`} title="Ver GIF grande">
+                    <img src={url} alt="" loading="lazy" className="h-full w-full object-contain" />
+                  </button>
+                )}
+                <Button type="button" variant="ghost" disabled={saving} onClick={() => void pickAlternative(s.key)} className="flex-1 justify-start h-auto text-left text-[11px] px-2 py-1.5 whitespace-normal break-words">{replacing ? `Selecionar ${s.displayName}` : s.displayName}</Button>
+              </div>
+            );
+          })}
         </div>
       </PopoverContent>
+      <ExerciseGifDialog open={!!zoom} onOpenChange={(v) => { if (!v) setZoom(null); }} gifUrl={zoom?.url ?? null} exerciseName={zoom?.displayName ?? ""} />
     </Popover>
   );
 }
