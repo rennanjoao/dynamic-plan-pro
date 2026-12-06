@@ -12,6 +12,8 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
           className,
         )}
         ref={ref}
+        // Corretor ortográfico só em campos de texto livre (não em e-mail, senha, número…).
+        spellCheck={!type || type === "text" || type === "search" ? true : undefined}
         {...props}
       />
     );

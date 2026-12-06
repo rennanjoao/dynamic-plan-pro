@@ -21,6 +21,7 @@ import {
 } from "@/lib/supplementPurchase";
 import { GuidelinesTemplateQuickPicker } from "@/components/coach/GuidelinesTemplateQuickPicker";
 import { ModelsMenu } from "./ModelsMenu";
+import { ExpandableTextarea } from "@/components/shared/ExpandableTextarea";
 
 /**
  * GuidelinesTab + SupplementsSection — extraídos de ProtocolBuilder.tsx
@@ -74,9 +75,11 @@ export function GuidelinesTab({ payload, setPayload, coachId = null, onOpenTempl
             {isOpen && (
               <div className="p-3 space-y-1">
                 {b.hint && <p className="text-[11px] text-muted-foreground">{b.hint}</p>}
-                <Textarea
+                <ExpandableTextarea
                   value={val}
-                  onChange={(e) => upd(b.k, e.target.value)}
+                  onChange={(v) => upd(b.k, v)}
+                  title={b.label}
+                  maxHeight={480}
                   className={cn(b.minH, "text-sm")}
                 />
               </div>
