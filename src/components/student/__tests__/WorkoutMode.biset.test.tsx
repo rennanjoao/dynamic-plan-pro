@@ -15,7 +15,7 @@ vi.mock("@/hooks/useWorkoutSession", () => ({
     registerSet: h.registerSet, removeSet: vi.fn(), finishSession: vi.fn(), getStreak: async () => 0,
   }),
 }));
-vi.mock("@/hooks/useExerciseGif", () => ({ useExerciseGif: () => null }));
+vi.mock("@/hooks/useExerciseGif", () => ({ useExerciseGif: () => null, usePreloadExerciseGif: () => undefined }));
 vi.mock("@/hooks/useAdaptiveWeightStep", () => ({ useAdaptiveWeightStep: () => ({ onPointerDown: () => () => {}, onPointerUp: () => {}, onPointerLeave: () => {} }) }));
 vi.mock("@/components/ConfirmProvider", () => ({ useConfirm: () => async () => false }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: () => ({ select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: [] }) }) }) }) }) } }));

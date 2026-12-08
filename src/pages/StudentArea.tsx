@@ -276,34 +276,36 @@ export default function StudentArea() {
     },
   });
 
-  const { data: hasProtocol, isLoading: protocolLoading } = useQuery({
-    queryKey: ["student-has-protocol", userId],
+  // Uma única consulta do protocolo ativo alimenta os 3 usos da tela inicial
+  // (tem protocolo?, treino de hoje, diretrizes liberadas). Antes eram 3 consultas
+  // separadas baixando o mesmo JSON da dieta+treino 3 vezes a cada abertura.
+  const { data: activeProtocol, isLoading: protocolLoading } = useQuery({
+    queryKey: ["student-active-protocol", userId],
     enabled: !!userId,
     staleTime: 1000 * 60 * 5,
     queryFn: async () => {
-      const { data } = await supabase.from("protocols").select("id").eq("student_id", userId).eq("is_template", false).eq("active", true).limit(1).maybeSingle();
-      return !!data;
-    },
-  });
-
-  const { data: todayPlan, isLoading: todayPlanLoading } = useQuery({
-    queryKey: ["student-today-plan", userId],
-    enabled: !!userId,
-    staleTime: 1000 * 60 * 30,
-    queryFn: async () => {
       const { data } = await supabase.from("protocols").select("payload").eq("student_id", userId).eq("is_template", false).eq("active", true).limit(1).maybeSingle();
-      const payload = (data?.payload as Record<string, unknown>) || null;
-      if (!payload) return null;
-      const weekDays = (payload.weekDays as Record<string, string>) || {};
-      const workouts = (payload.workouts as Array<Record<string, unknown>>) || [];
-      const WEEKDAYS_ORDER = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
-      const todayKey = WEEKDAYS_ORDER[new Date().getDay()];
-      const treinoKey = weekDays[todayKey];
-      if (!treinoKey || treinoKey === "REST") return { tipo: "descanso" as const };
-      const w = workouts.find((w) => String(w.key) === treinoKey);
-      return { tipo: "treino" as const, letra: treinoKey, foco: (w?.focus as string) || null };
+      return data ? { payload: (data.payload as Record<string, unknown>) || null } : null;
     },
   });
+  // undefined = carregando; false = sem protocolo; true = tem.
+  const hasProtocol = activeProtocol === undefined ? undefined : activeProtocol !== null;
+  const todayPlanLoading = protocolLoading;
+  const todayDateKey = localDateKey();
+  const todayPlan = useMemo(() => {
+    const payload = activeProtocol?.payload ?? null;
+    if (!payload) return null;
+    const weekDays = (payload.weekDays as Record<string, string>) || {};
+    const workouts = (payload.workouts as Array<Record<string, unknown>>) || [];
+    const WEEKDAYS_ORDER = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
+    const todayKey = WEEKDAYS_ORDER[new Date().getDay()];
+    const treinoKey = weekDays[todayKey];
+    if (!treinoKey || treinoKey === "REST") return { tipo: "descanso" as const };
+    const w = workouts.find((w) => String(w.key) === treinoKey);
+    return { tipo: "treino" as const, letra: treinoKey, foco: (w?.focus as string) || null };
+    // todayDateKey: recalcula quando o dia vira.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProtocol, todayDateKey]);
 
   // Semana Corrida: quando a aluna está usando, o card de hoje mostra o
   // próximo treino da rotação (não o treino do dia da semana).
@@ -324,21 +326,15 @@ export default function StudentArea() {
   }, [busyWeek, todayPlan]);
 
   // Diretrizes liberadas pelo coach → card "Diretrizes & Suplementação" pisca em verde.
-  const { data: guidelinesHighlight } = useQuery({
-    queryKey: ["student-guidelines-flag", userId],
-    enabled: !!userId,
-    staleTime: 1000 * 60 * 5,
-    queryFn: async () => {
-      const { data } = await supabase.from("protocols").select("payload").eq("student_id", userId).eq("is_template", false).eq("active", true).limit(1).maybeSingle();
-      const payload = (data?.payload as Record<string, unknown>) || null;
-      const g = (payload?.guidelines ?? {}) as Record<string, unknown>;
-      const hasGuidelineText = ["training", "diet", "weekOrganization", "supplementation"].some(
-        (k) => typeof g[k] === "string" && (g[k] as string).trim().length > 0,
-      );
-      const hasSupplements = Array.isArray(payload?.supplements) && (payload.supplements as unknown[]).length > 0;
-      return hasGuidelineText || hasSupplements;
-    },
-  });
+  const guidelinesHighlight = useMemo(() => {
+    const payload = activeProtocol?.payload ?? null;
+    const g = (payload?.guidelines ?? {}) as Record<string, unknown>;
+    const hasGuidelineText = ["training", "diet", "weekOrganization", "supplementation"].some(
+      (k) => typeof g[k] === "string" && (g[k] as string).trim().length > 0,
+    );
+    const hasSupplements = Array.isArray(payload?.supplements) && (payload.supplements as unknown[]).length > 0;
+    return hasGuidelineText || hasSupplements;
+  }, [activeProtocol]);
 
   const queryClientSA = useQueryClient();
   const todayKeyStr = localDateKey();

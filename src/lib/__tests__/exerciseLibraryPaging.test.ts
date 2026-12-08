@@ -39,3 +39,44 @@ describe("biblioteca de GIFs — mais de 1000 exercícios", () => {
     expect((await loadLibrary()).size).toBe(1005);
   });
 });
+
+describe("biblioteca de GIFs — cópia no aparelho", () => {
+  beforeEach(() => { invalidateExerciseLibraryCache(); h.calls = 0; h.failFirst = false; });
+
+  it("a 2ª abertura usa a cópia salva e não consulta o banco", async () => {
+    await loadLibrary();
+    expect(h.calls).toBe(2);
+    // simula fechar e abrir o app: some só a memória, a cópia do aparelho fica
+    const saved = localStorage.getItem("exlib:v1");
+    expect(saved).toBeTruthy();
+    invalidateExerciseLibraryCache();
+    localStorage.setItem("exlib:v1", saved!);
+    h.calls = 0;
+    const lib = await loadLibrary();
+    expect(lib.size).toBe(1005);
+    expect(h.calls).toBe(0);
+  });
+
+  it("cópia com mais de 30 min abre na hora e atualiza em segundo plano", async () => {
+    await loadLibrary();
+    const old = JSON.parse(localStorage.getItem("exlib:v1")!);
+    old.at = Date.now() - 31 * 60 * 1000;
+    invalidateExerciseLibraryCache();
+    localStorage.setItem("exlib:v1", JSON.stringify(old));
+    h.calls = 0;
+    const lib = await loadLibrary();
+    expect(lib.size).toBe(1005);
+    await vi.waitFor(() => expect(h.calls).toBe(2));
+  });
+
+  it("limpar o cache (GIF novo) apaga também a cópia do aparelho", async () => {
+    await loadLibrary();
+    invalidateExerciseLibraryCache();
+    expect(localStorage.getItem("exlib:v1")).toBeNull();
+  });
+
+  it("cópia estragada é ignorada", async () => {
+    localStorage.setItem("exlib:v1", "{nao-e-json");
+    expect((await loadLibrary()).size).toBe(1005);
+  });
+});

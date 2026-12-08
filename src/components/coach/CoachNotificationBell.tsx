@@ -82,10 +82,13 @@ export default function CoachNotificationBell({
     setLoading(true);
     const notifRes = await supabase
       .from("coach_notifications")
-      .select("*")
+      .select("id, coach_id, student_id, student_name, context, message, is_read, created_at")
       .eq("coach_id", uid)
       .eq("is_read", false)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      // Teto: o selo já mostra "99+"; sem limite, notificações acumuladas
+      // eram todas baixadas a cada abertura do painel.
+      .limit(100);
     if (!notifRes.error && notifRes.data) setNotifications(notifRes.data as Notification[]);
     setLoading(false);
   };
