@@ -8,6 +8,7 @@ const h = vi.hoisted(() => {
     { id: "n2", coach_id: "c1", student_id: "s2", student_name: "Ana", context: "Treino", message: "Posso trocar o leg press?", is_read: false, created_at: "2026-11-18T11:00:00Z" },
   ];
   const updates: string[] = [];
+  const limits: number[] = [];
   const chain = () => {
     let updating = false;
     const c: Record<string, unknown> = {
@@ -15,11 +16,12 @@ const h = vi.hoisted(() => {
       update: () => { updating = true; return c; },
       delete: () => c,
       eq: (_col: string, v: string) => { if (updating) { updates.push(v); return Promise.resolve({ error: null }); } return c; },
-      order: () => Promise.resolve({ data: rows, error: null }),
+      order: () => c,
+      limit: (n: number) => { limits.push(n); return Promise.resolve({ data: rows, error: null }); },
     };
     return c;
   };
-  return { chain, updates };
+  return { chain, updates, limits };
 });
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -47,5 +49,12 @@ describe("sininho do coach", () => {
     await userEvent.click(open);
     expect(onOpenStudent).toHaveBeenCalledWith("s1", "checkin");
     await waitFor(() => expect(h.updates).toContain("n1"));
+  });
+
+  it("busca no máximo 100 avisos (a lista não cresce sem limite)", async () => {
+    render(<CoachNotificationBell onOpenStudent={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button"));
+    await screen.findByText("Check-in enviado");
+    expect(h.limits).toContain(100);
   });
 });

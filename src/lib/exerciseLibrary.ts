@@ -93,6 +93,107 @@ export function invalidateExerciseLibraryCache(): void {
   cache = null;
   inflight = null;
   nameIndex = null;
+  clearStoredLibrary();
+}
+
+// ── Cópia da biblioteca no aparelho ─────────────────────────────────────────
+// A biblioteca tem mais de 1000 exercícios (2+ consultas). Só em memória ela era
+// baixada de novo a CADA abertura do app — no 4G da academia o GIF demorava.
+// Agora fica guardada no aparelho: abre na hora com a cópia salva e, se ela tem
+// mais de 30 min, atualiza em segundo plano (GIF novo aparece na próxima vez).
+const STORE_KEY = "exlib:v1";
+const REFRESH_AFTER_MS = 30 * 60 * 1000;
+const STORE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function readStoredLibrary(): { at: number; entries: LibraryEntry[] } | null {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { v?: number; at?: number; entries?: unknown };
+    if (parsed.v !== 1 || typeof parsed.at !== "number" || !Array.isArray(parsed.entries)) return null;
+    if (Date.now() - parsed.at > STORE_MAX_AGE_MS) return null;
+    const entries = (parsed.entries as LibraryEntry[]).filter(
+      (e) => e && typeof e.key === "string" && typeof e.url === "string" && typeof e.displayName === "string",
+    );
+    return entries.length ? { at: parsed.at, entries } : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredLibrary(map: Map<string, LibraryEntry>): void {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ v: 1, at: Date.now(), entries: [...map.values()] }));
+  } catch {
+    /* sem espaço ou modo privado: segue só com a memória */
+  }
+}
+
+function clearStoredLibrary(): void {
+  try { localStorage.removeItem(STORE_KEY); } catch { /* ignora */ }
+}
+
+type LibraryRow = {
+  exercise_key: string;
+  file_name: string;
+  display_name: string | null;
+  aliases: string[] | null;
+  primary_muscle_group: string | null;
+  secondary_muscle_groups: string[] | null;
+};
+
+/** Baixa a biblioteca inteira, em páginas. `null` = falhou (rede/servidor). */
+async function fetchLibrary(): Promise<Map<string, LibraryEntry> | null> {
+  const map = new Map<string, LibraryEntry>();
+  // O Supabase devolve no máximo 1000 linhas por consulta: a biblioteca passou
+  // disso e os GIFs depois da linha 1000 (em ordem de chave) apareciam para o
+  // aluno como "não encontrado". Agora busca em páginas até acabar.
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("exercise_library")
+      // display_name/aliases/grupos foram adicionados via migrations aditivas; usamos any-cast
+      // porque os types gerados podem ainda não conter as novas colunas.
+      .select("exercise_key, file_name, display_name, aliases, primary_muscle_group, secondary_muscle_groups")
+      // Exclui linhas "só classificação" — criadas pelo RPC classify_exercise_library_entry
+      // (disparado no onBlur do picker para registrar grupo muscular) quando o exercício
+      // ainda não tem gif de verdade. Sem esse filtro, essas linhas entram no mapa com
+      // file_name nulo e getPublicUrl(null) gera uma URL quebrada em vez de "sem gif".
+      .not("file_name", "is", null)
+      .order("exercise_key", { ascending: true })
+      .range(from, from + PAGE - 1) as unknown as { data: LibraryRow[] | null; error: unknown };
+    if (error || !data) return null;
+    for (const row of data) {
+      if (!row.file_name) continue;
+      const { data: pub } = supabase.storage
+        .from(EXERCISE_GIFS_BUCKET)
+        .getPublicUrl(row.file_name);
+      map.set(row.exercise_key, {
+        key: row.exercise_key,
+        displayName: row.display_name?.trim() || row.exercise_key.replace(/_/g, " "),
+        aliases: row.aliases ?? [],
+        url: pub.publicUrl,
+        primaryMuscleGroup: (row.primary_muscle_group as MuscleGroup | null) ?? null,
+        secondaryMuscleGroups: (row.secondary_muscle_groups as MuscleGroup[] | null) ?? [],
+      });
+    }
+    if (data.length < PAGE) break;
+  }
+  return map;
+}
+
+let backgroundRefresh: Promise<void> | null = null;
+function refreshLibraryInBackground(): void {
+  if (backgroundRefresh) return;
+  backgroundRefresh = (async () => {
+    const fresh = await fetchLibrary();
+    // Se alguém limpou o cache no meio do caminho (upload novo), o próximo load já busca de novo.
+    if (fresh && fresh.size > 0 && cache) {
+      cache = fresh;
+      nameIndex = null;
+      writeStoredLibrary(fresh);
+    }
+  })().catch(() => undefined).finally(() => { backgroundRefresh = null; });
 }
 
 /**
@@ -108,58 +209,24 @@ export async function loadLibrary(): Promise<Map<string, LibraryEntry>> {
   if (cache) return cache;
   if (inflight) return inflight;
 
+  const stored = readStoredLibrary();
+  if (stored) {
+    cache = new Map(stored.entries.map((e) => [e.key, e]));
+    nameIndex = null;
+    if (Date.now() - stored.at > REFRESH_AFTER_MS) refreshLibraryInBackground();
+    return cache;
+  }
+
   inflight = (async () => {
-    const map = new Map<string, LibraryEntry>();
-    type Row = {
-      exercise_key: string;
-      file_name: string;
-      display_name: string | null;
-      aliases: string[] | null;
-      primary_muscle_group: string | null;
-      secondary_muscle_groups: string[] | null;
-    };
-    // O Supabase devolve no máximo 1000 linhas por consulta: a biblioteca passou
-    // disso e os GIFs depois da linha 1000 (em ordem de chave) apareciam para o
-    // aluno como "não encontrado". Agora busca em páginas até acabar.
-    const PAGE = 1000;
-    let failed = false;
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase
-        .from("exercise_library")
-        // display_name/aliases/grupos foram adicionados via migrations aditivas; usamos any-cast
-        // porque os types gerados podem ainda não conter as novas colunas.
-        .select("exercise_key, file_name, display_name, aliases, primary_muscle_group, secondary_muscle_groups")
-        // Exclui linhas "só classificação" — criadas pelo RPC classify_exercise_library_entry
-        // (disparado no onBlur do picker para registrar grupo muscular) quando o exercício
-        // ainda não tem gif de verdade. Sem esse filtro, essas linhas entram no mapa com
-        // file_name nulo e getPublicUrl(null) gera uma URL quebrada em vez de "sem gif".
-        .not("file_name", "is", null)
-        .order("exercise_key", { ascending: true })
-        .range(from, from + PAGE - 1) as unknown as { data: Row[] | null; error: unknown };
-      if (error || !data) { failed = true; break; }
-      for (const row of data) {
-        if (!row.file_name) continue;
-        const { data: pub } = supabase.storage
-          .from(EXERCISE_GIFS_BUCKET)
-          .getPublicUrl(row.file_name);
-        map.set(row.exercise_key, {
-          key: row.exercise_key,
-          displayName: row.display_name?.trim() || row.exercise_key.replace(/_/g, " "),
-          aliases: row.aliases ?? [],
-          url: pub.publicUrl,
-          primaryMuscleGroup: (row.primary_muscle_group as MuscleGroup | null) ?? null,
-          secondaryMuscleGroups: (row.secondary_muscle_groups as MuscleGroup[] | null) ?? [],
-        });
-      }
-      if (data.length < PAGE) break;
-    }
+    const map = await fetchLibrary();
     // Falhou (rede/servidor): não guarda o mapa vazio/parcial — senão o aluno
     // ficaria sem GIF até recarregar o app. A próxima chamada tenta de novo.
-    if (failed) {
+    if (!map) {
       inflight = null;
-      return map;
+      return new Map<string, LibraryEntry>();
     }
     cache = map;
+    writeStoredLibrary(map);
     return map;
   })();
 

@@ -294,7 +294,7 @@ export function useSetMyBusyWeekMode(userId: string | null | undefined) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.studentBusyWeek(userId ?? null) });
-      qc.invalidateQueries({ queryKey: ["student-today-plan", userId] });
+      qc.invalidateQueries({ queryKey: ["student-active-protocol", userId] });
     },
   });
 }

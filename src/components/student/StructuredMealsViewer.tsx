@@ -433,22 +433,22 @@ function MacroSection({
                         <span className={`text-xs tabular-nums shrink-0 font-bold ${cfg.color} text-right`}>
                           {humanizeUnit(item.weight)}
                           {item.household && (
-                            <span className="block text-[10px] font-medium text-muted-foreground" data-testid="household-approx">{item.household}</span>
+                            <span className="block text-[11px] font-medium text-muted-foreground" data-testid="household-approx">{item.household}</span>
                           )}
                         </span>
                       )}
                     </div>
                     {item.sub && (
                       <div className="mt-1 ml-4 pl-2.5 border-l-2 border-dashed border-amber-500/40 flex items-baseline justify-between gap-3">
-                        <span className="text-[11px] leading-snug text-muted-foreground break-words min-w-0 flex-1">
+                        <span className="text-xs leading-snug text-muted-foreground break-words min-w-0 flex-1">
                           <span className="text-amber-500 font-bold">↳ 🔁 Substituição opcional: </span>
                           {item.sub.name}
                         </span>
                         {item.sub.weight && (
-                          <span className="text-[11px] tabular-nums shrink-0 font-bold text-amber-500 text-right">
+                          <span className="text-xs tabular-nums shrink-0 font-bold text-amber-500 text-right">
                             {humanizeUnit(item.sub.weight)}
                             {item.sub.household && (
-                              <span className="block text-[10px] font-medium text-muted-foreground">{item.sub.household}</span>
+                              <span className="block text-[11px] font-medium text-muted-foreground">{item.sub.household}</span>
                             )}
                           </span>
                         )}

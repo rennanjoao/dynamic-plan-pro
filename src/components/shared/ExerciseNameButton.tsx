@@ -51,6 +51,7 @@ export function ExerciseNameButton({ name, gifKey, className, withThumb }: Exerc
               src={gifUrl}
               alt={`Execução do exercício ${name}`}
               loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover bg-muted"
             />
             <span className="absolute inset-0 hidden group-hover:flex items-center justify-center bg-black/50">

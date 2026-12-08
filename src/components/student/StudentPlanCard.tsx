@@ -16,7 +16,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CreditCard, ChevronDown, Loader2, RefreshCw, Repeat, Clock, X } from "lucide-react";
-import { formatCents, toCents } from "@/lib/studentPlans";
+import { chargesPollInterval, formatCents, toCents } from "@/lib/studentPlans";
 import { useMyStudentSubscription, useStudentPlanCatalog } from "@/hooks/useStudentPlans";
 import { usePlanCheckout } from "@/hooks/usePlanCheckout";
 import { fetchMyPlanQuotes, formatDay, formatDiscountBp } from "@/lib/studentAccess";
@@ -122,7 +122,10 @@ export function StudentPlanCard({ userId }: { userId: string | null | undefined 
   const { data: charges = [] } = useQuery({
     queryKey: ["my-plan-charges", userId],
     enabled: !!userId,
-    refetchInterval: 10_000,
+    // Consulta a cada 10 s só enquanto há cobrança pendente (aluno pode estar
+    // pagando agora). Sem pendência, o canal em tempo real abaixo já avisa e o
+    // app para de gastar bateria e dados do celular.
+    refetchInterval: (query) => chargesPollInterval(query.state.data as ChargeRow[] | undefined),
     refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data } = await sb

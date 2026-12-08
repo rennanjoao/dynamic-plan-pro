@@ -119,3 +119,14 @@ export const MAX_CARD_INSTALLMENTS = 12;
 export function isGatewayMethodSupported(method: string): boolean {
   return (SUPPORTED_GATEWAY_METHODS as readonly string[]).includes(method);
 }
+
+/**
+ * Intervalo (ms) para reconsultar as cobranças do aluno: 10 s só enquanto há
+ * cobrança pendente com valor (aluno pode estar pagando agora); sem pendência
+ * devolve `false` e o canal em tempo real avisa quando algo mudar.
+ */
+export function chargesPollInterval(
+  rows: ReadonlyArray<{ status: string; amount: number | string | null }> | undefined,
+): number | false {
+  return rows?.some((c) => c.status === "pending" && Number(c.amount) > 0) ? 10_000 : false;
+}

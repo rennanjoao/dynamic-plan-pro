@@ -44,7 +44,7 @@ import { useAdaptiveWeightStep } from "@/hooks/useAdaptiveWeightStep";
 import { supabase } from "@/integrations/supabase/client";
 import type { ExerciseSessionLoad } from "@/lib/workoutTypes";
 import { effortLabel, toExerciseKey } from "@/lib/workoutTypes";
-import { useExerciseGif } from "@/hooks/useExerciseGif";
+import { useExerciseGif, usePreloadExerciseGif } from "@/hooks/useExerciseGif";
 import { isMobilityExercise } from "@/lib/protocolSchema";
 import { FELT_OPTIONS, isGluteFocusExercise, type FeltRegion } from "@/lib/exerciseFeel";
 import { coachBy, coachTo } from "@/lib/coachWords";
@@ -286,6 +286,8 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
     return countDoneSets(sets) < parseSetsMax(exercises[i]?.sets);
   };
   const gifUrl = useExerciseGif(currentEx?.name, currentEx?.gifKey);
+  const nextEx = exercises[currentExIdx + 1];
+  usePreloadExerciseGif(nextEx?.name, nextEx?.gifKey);
   const setsMax = parseSetsMax(currentEx?.sets);
   
   // PARSER DE TEMPO INTELIGENTE (Substitui o antigo parseRestRange)
@@ -945,7 +947,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                   <Badge variant="outline" className={`text-[11px] uppercase font-black ${isWindowOpen ? "bg-green-500/10 text-green-500 border-green-500/20" : "bg-primary/10 text-primary border-primary/20"}`}>
                     {isWindowOpen ? "Já pode começar" : "Descansando"}
                   </Badge>
-                  <span className="text-[11px] text-white/60 font-bold uppercase tracking-widest">{restDisplay}</span>
+                  <span className="text-xs text-white/60 font-bold uppercase tracking-widest">{restDisplay}</span>
                 </div>
                 <h3 className={`text-7xl font-black tabular-nums tracking-tighter transition-colors ${(maxRest - restElapsed <= 5) ? "text-red-500 animate-pulse" : "text-white"}`}>{fmtMMSS(restElapsed)}</h3>
                 <div className="flex justify-center gap-3 mt-4">
@@ -969,7 +971,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                 <p className="text-sm font-black uppercase tracking-tight text-white">
                   {restBaseSec <= 0 ? "Hora da série" : restBaseSec >= maxRest ? "Descanso completo" : `Descanso pausado · ${fmtMMSS(restBaseSec)}`}
                 </p>
-                <p className="text-[11px] text-white/60 font-bold uppercase tracking-widest">Descanso: {restDisplay}</p>
+                <p className="text-xs text-white/60 font-bold uppercase tracking-widest">Descanso: {restDisplay}</p>
               </div>
               {restBaseSec > 0 && restBaseSec < maxRest && (
                 <Button onClick={() => setRestSegStartedAt(Date.now())} size="sm" variant="secondary" className="rounded-full h-10 px-4 text-xs font-black uppercase">
@@ -987,7 +989,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                 )}
                 <div className="flex-1">
                   <h2 className="text-xl font-black leading-tight uppercase italic">{currentEx.name}</h2>
-                  <p className="text-[11px] text-white/60 font-bold uppercase tracking-[0.2em] mt-1">{currentEx.sets} · {currentEx.reps} · {currentEx.rest}</p>
+                  <p className="text-[13px] text-white/70 font-bold uppercase tracking-[0.12em] mt-1">{currentEx.sets} · {currentEx.reps} · {currentEx.rest}</p>
                   {currentGroup && (
                     <p className="mt-1 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-primary" data-testid="workout-mode-biset">
                       <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1009,7 +1011,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                     </p>
                   )}
                   {currentEx.swappedFrom && (
-                    <p className="text-[11px] text-amber-400 mt-1">Substituindo: {currentEx.swappedFrom}</p>
+                    <p className="text-xs text-amber-400 mt-1">Substituindo: {currentEx.swappedFrom}</p>
                   )}
                   <button
                     type="button"
@@ -1103,7 +1105,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
               <div className="bg-neutral-900 rounded-3xl p-5 border border-white/5 space-y-4">
               <div className="flex gap-3">
                   <div className="flex-1 space-y-1">
-                    <label className="text-[11px] uppercase font-black text-white/60 ml-1">Carga (kg)</label>
+                    <label className="text-xs uppercase font-black text-white/60 ml-1">Carga (kg)</label>
                     <div className="flex items-stretch gap-1.5">
                       <button
                         type="button"
@@ -1125,7 +1127,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                     </div>
                   </div>
                   <div className="flex-1 space-y-1">
-                    <label className="text-[11px] uppercase font-black text-white/60 ml-1">Reps</label>
+                    <label className="text-xs uppercase font-black text-white/60 ml-1">Reps</label>
                     <div className="flex items-stretch gap-1.5">
                       <button type="button" onClick={() => setActiveReps(r => Math.max(0, r - 1))} className="w-12 h-14 shrink-0 rounded-2xl bg-white/5 border border-white/10 text-xl font-black text-white/70 active:bg-white/10 active:scale-95 transition-all">–</button>
                       <input type="text" inputMode="numeric" value={activeReps || ""} onChange={e => setActiveReps(parseFloat(e.target.value.replace(/[^0-9.]/g, "")) || 0)} className="w-full h-14 bg-white/5 border border-white/10 rounded-2xl text-center text-2xl font-black outline-none focus:border-primary/50" />
@@ -1137,7 +1139,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                   const lastSets = (historyMap[currentEx.name]?.[0]?.sets ?? []).filter(st => st.weightKg > 0 || st.reps > 0);
                   if (lastSets.length === 0) return null;
                   const label = weekSlot != null ? `Último treino (Sem. ${weekSlot + 1})` : "Último treino";
-                  return <p data-testid="last-load-ref" className="text-center text-[11px] font-bold text-muted-foreground -mt-1">{label}: {lastSets.map(st => st.weightKg > 0 ? `${st.weightKg}kg×${st.reps}` : `${st.reps} reps`).join(" · ")}</p>;
+                  return <p data-testid="last-load-ref" className="text-center text-xs font-bold text-muted-foreground -mt-1">{label}: {lastSets.map(st => st.weightKg > 0 ? `${st.weightKg}kg×${st.reps}` : `${st.reps} reps`).join(" · ")}</p>;
                 })()}
                 <div className="grid grid-cols-3 gap-2">
                   {EFFORT_OPTIONS.map(opt => (
@@ -1199,7 +1201,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
           <div className="space-y-3 mt-2">
             <div className="flex gap-3">
               <div className="flex-1 space-y-1">
-                <label className="text-[11px] uppercase font-black text-white/60">Carga (kg)</label>
+                <label className="text-xs uppercase font-black text-white/60">Carga (kg)</label>
                 {/* Mesmo campo da carga principal: aceita 7,5 (antes virava 7). */}
                 <DecimalInput
                   value={editWeight}
@@ -1208,7 +1210,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                 />
               </div>
               <div className="flex-1 space-y-1">
-                <label className="text-[11px] uppercase font-black text-white/60">Reps</label>
+                <label className="text-xs uppercase font-black text-white/60">Reps</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -1283,7 +1285,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                   <span className="min-w-0">
                     <span className="block text-sm font-bold">{opt.displayName}</span>
                     {(currentEx as { substitute_notes?: Record<string, string> } | undefined)?.substitute_notes?.[opt.key] && (
-                      <span className="block text-[11px] text-white/60 leading-snug mt-0.5">{(currentEx as { substitute_notes?: Record<string, string> }).substitute_notes![opt.key]}</span>
+                      <span className="block text-xs text-white/60 leading-snug mt-0.5">{(currentEx as { substitute_notes?: Record<string, string> }).substitute_notes![opt.key]}</span>
                     )}
                   </span>
                 </button>

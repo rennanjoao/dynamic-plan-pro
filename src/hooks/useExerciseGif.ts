@@ -28,3 +28,31 @@ export function useExerciseGif(
 
   return url;
 }
+
+/**
+ * Baixa em segundo plano o GIF do próximo exercício (o navegador guarda no
+ * cache), para a troca de exercício no Modo Treino aparecer na hora, mesmo no
+ * 4G da academia. Só 1 GIF por vez; falha em silêncio.
+ */
+export function usePreloadExerciseGif(
+  exerciseName: string | undefined | null,
+  gifKey?: string | null,
+) {
+  useEffect(() => {
+    if (!exerciseName && !gifKey) return;
+    let alive = true;
+    let img: HTMLImageElement | null = null;
+    getExerciseGifUrl(exerciseName ?? "", gifKey ?? undefined)
+      .then((u) => {
+        if (!alive || !u || typeof Image === "undefined") return;
+        img = new Image();
+        img.decoding = "async";
+        img.src = u;
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      img = null;
+    };
+  }, [exerciseName, gifKey]);
+}
