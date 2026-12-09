@@ -24,6 +24,7 @@ import { LEGACY_TACO_FIBER } from "@/data/tacoFiberData";
 import { LEGACY_FIBER_EXTRA } from "@/data/legacyFiberExtra";
 import { COOKED_TWINS, twinFactor } from "@/data/cookedTwins";
 import { ENRICHED_TO_LEGACY } from "@/data/foodTwins";
+import { hiddenKindsForOption, normalizeKind } from "@/lib/mealOptions";
 import { hasCookedMarker, hasRawMarker, isCookedEntry } from "@/lib/cooking";
 
 // ─── Dicionário de aliases ─────────────────────────────────────────────────────
@@ -703,6 +704,8 @@ export function calcItemMacros(item: any): Macros {
  * Calcula macros de UMA refeição.
  *
  * Soma os macros de TODOS os itens da primeira opção de cada kind.
+ * Grupo que o coach direcionou para outras opções (ex.: gordura só na
+ * Opção 2) não entra: o total é o da Opção 1 como o aluno a vê.
  * O kind de cada item é determinado pelo group TACO do alimento (não pelo
  * kind declarado na opção), evitando que "Frango peito" colocado
  * erroneamente na seção Carbo distorça os totais.
@@ -717,10 +720,12 @@ export function calcMealMacros(meal: any): Macros {
 
   // Pega a primeira opção de cada kind para não somar alternativas (Op1 + Op2)
   const seenKind: Record<string, boolean> = {};
+  const directedAway = hiddenKindsForOption(meal, 0);
   opts.forEach((opt) => {
     const kind = opt?.kind || "other";
     if (seenKind[kind]) return;
     seenKind[kind] = true;
+    if (directedAway.includes(normalizeKind(kind))) return;
     const items: any[] = Array.isArray(opt?.items) ? opt.items : [];
     items.forEach((it) => {
       const m = calcItemMacros(it);

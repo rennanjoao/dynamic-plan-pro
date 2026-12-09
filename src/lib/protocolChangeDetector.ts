@@ -26,6 +26,7 @@ import {
   PHARMACEUTICAL_FORMS, SUPPLEMENT_KIND_LABEL, resolveSupplementKind, supplementTimingLabel, supplementUsageLine,
 } from "@/lib/supplementPurchase";
 import { slug } from "./slug";
+import { optionHiddenKindsOf } from "./mealOptions";
 
 export type ChangeCategory = "treino" | "dieta" | "suplemento" | "diretriz" | "geral";
 export type ChangeImportance = "alta" | "media" | "baixa";
@@ -382,6 +383,22 @@ export function detectProtocolChanges(
         category: "dieta",
         importance: "media",
         label: `Uma opção da refeição ${mealName} deixou de estar disponível`,
+        target_tab: "dieta",
+        target_anchor: `meal-${slug(mealName)}`,
+        detail: null,
+      });
+    }
+
+    // Grupo direcionado a outras opções (ex.: gordura só na Opção 2): o aluno passa a ver outra coisa.
+    const directing = (m: AnyRec) => {
+      const map = optionHiddenKindsOf(m);
+      return Object.keys(map).sort().map((i) => `${i}:${[...map[i]].sort().join(",")}`).join("|");
+    };
+    if (directing(mOld) !== directing(mNew)) {
+      out.push({
+        category: "dieta",
+        importance: "media",
+        label: `As opções da refeição ${mealName} foram reorganizadas`,
         target_tab: "dieta",
         target_anchor: `meal-${slug(mealName)}`,
         detail: null,

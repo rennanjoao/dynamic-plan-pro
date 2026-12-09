@@ -20,6 +20,7 @@ import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/sh
 import { groupInfoAt, groupRests } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
 import { Private } from "@/components/coach/PrivacyMode";
+import { kindOptionsLabel } from "@/lib/mealOptions";
 
 export type PreviewSection = "macros" | "guidelines" | "workouts" | "diet" | "cycle";
 
@@ -359,6 +360,11 @@ function DietPreview({ payload }: { payload: ProtocolPayload }) {
                     <div key={kind} className="space-y-1.5">
                       <p className="text-[10px] uppercase tracking-wider font-bold text-primary">
                         {KIND_LABEL[kind]}
+                        {kindOptionsLabel(meal, kind) && (
+                          <span className="ml-1.5 normal-case tracking-normal font-semibold text-muted-foreground">
+                            · {kindOptionsLabel(meal, kind)}
+                          </span>
+                        )}
                       </p>
                       {opts.map((opt, oi) => (
                         <div

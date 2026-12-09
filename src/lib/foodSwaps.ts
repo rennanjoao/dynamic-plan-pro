@@ -11,6 +11,7 @@
 
 import { calcItemMacros, findFoodByName, itemMacrosPerGram, tacoGroupToKind } from "@/lib/macroCalc";
 import { isDefaultOptionTitle } from "@/lib/dietEditorView";
+import { filledOptionsByKind, isKindHiddenInOption, pickOption } from "@/lib/mealOptions";
 
 type Kind = "carb" | "protein" | "fat";
 
@@ -129,45 +130,9 @@ export function swapWeightText(mainItem: any, swap: SwapEntry, fallbackKind: Kin
 
 // ─── Opção da refeição ─────────────────────────────────────────────────────────
 
-const OPTION_KINDS = ["carb", "protein", "fat", "veg"] as const;
-
-function kindOfOption(o: any): string {
-  const k = o?.kind;
-  return k === "vegetable" || k === "salad" ? "veg" : (k || "other");
-}
-
-function isFilledOption(o: any): boolean {
-  return Array.isArray(o?.items) && o.items.some((it: any) => text(it?.baseName) || text(it?.name));
-}
-
-/** Opções com alimento, agrupadas por grupo (carbo, proteína, gordura, legumes). */
-export function filledOptionsByKind(meal: any): Record<string, any[]> {
-  const out: Record<string, any[]> = {};
-  const all: any[] = Array.isArray(meal?.options) ? meal.options : [];
-  for (const o of all) {
-    if (!isFilledOption(o)) continue;
-    const k = kindOfOption(o);
-    (out[k] ||= []).push(o);
-  }
-  return out;
-}
-
-/** Quantas opções a refeição tem para o aluno escolher (a maior contagem entre os grupos visíveis). */
-export function mealOptionCount(meal: any): number {
-  const hidden: string[] = Array.isArray(meal?.hiddenKinds) ? meal.hiddenKinds : [];
-  const by = filledOptionsByKind(meal);
-  let n = 1;
-  for (const k of OPTION_KINDS) {
-    if (hidden.includes(k)) continue;
-    n = Math.max(n, by[k]?.length ?? 0);
-  }
-  return n;
-}
-
-/** A opção `k` de um grupo; se o grupo não tem tantas, repete a primeira. */
-export function pickOption<T>(list: T[], k: number): T | undefined {
-  return list[k] ?? list[0];
-}
+// A estrutura das opções (contagem, grupos preenchidos, direcionamento por opção) mora em
+// `mealOptions.ts`, sem dependências, para o cálculo de macros poder usar a mesma regra.
+export { filledOptionsByKind, mealOptionCount, pickOption } from "@/lib/mealOptions";
 
 function shortFoodName(raw: string): string {
   const base = text(raw).replace(/\(.*?\)/g, "").split(",")[0].replace(/\s+/g, " ").trim();
@@ -186,7 +151,7 @@ export function mealOptionLabel(meal: any, k: number): string {
   const by = filledOptionsByKind(meal);
   const parts: string[] = [];
   for (const kind of ["carb", "protein", "fat"] as const) {
-    if (hidden.includes(kind)) continue;
+    if (hidden.includes(kind) || isKindHiddenInOption(meal, kind, k)) continue;
     const opt: any = pickOption(by[kind] ?? [], k);
     if (!opt) continue;
     if (!isDefaultOptionTitle(opt.title)) return text(opt.title);

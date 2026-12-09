@@ -430,6 +430,10 @@ export const MealSchema = z.preprocess(
     excludeFromDayTotal: z.boolean().optional().default(false),
     notes: z.string().optional().default(""),
     hiddenKinds: z.array(z.enum(["carb", "protein", "fat"])).optional().default([]),
+    // Grupo direcionado a algumas opções (índice da opção → grupos que NÃO aparecem nela):
+    // { "0": ["fat"] } = a gordura some na Opção 1 e aparece nas demais. Sem o campo, todo grupo
+    // aparece em todas as opções. Tolerante: um valor torto vira "sem direcionamento".
+    optionHiddenKinds: z.record(z.string(), z.array(z.string())).optional().catch(undefined),
     // Identificador estável do item para drag-and-drop no builder — mesmo
     // padrão de Exercise.__id acima. Gerado on-the-fly quando a refeição é
     // criada, duplicada ou anexada de um template; backfilled em cargas
