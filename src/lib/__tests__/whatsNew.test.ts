@@ -120,3 +120,36 @@ describe("validateAnnouncementForm", () => {
     expect(validateAnnouncementForm({ ...base, slides: [{ ...slide, ctaLabel: "Ver", ctaRoute: "https://x.com" }] })).toMatch(/começar com "\/"/);
   });
 });
+
+describe("mídia do slide (vídeo curto, legendado, sem fala)", () => {
+  const slide = (media: unknown) => ({ icon: "utensils", title: "T", body: "b", media });
+
+  it("aceita arquivo do próprio app (mp4/webm) e capa de imagem", () => {
+    const [s] = normalizeSlides([slide({ type: "video", src: "/tutorial/novidade-dieta.mp4", poster: "/tutorial/novidade-dieta.jpg", alt: "Mostra a dieta" })]);
+    expect(s.media).toEqual({ type: "video", src: "/tutorial/novidade-dieta.mp4", poster: "/tutorial/novidade-dieta.jpg", alt: "Mostra a dieta" });
+  });
+  it("sem mídia continua sem mídia", () => {
+    expect(normalizeSlides([slide(undefined)])[0].media).toBeNull();
+    expect(normalizeSlides([slide("x")])[0].media).toBeNull();
+  });
+  it.each([
+    "https://evil.com/v.mp4", "//evil.com/v.mp4", "javascript:alert(1)", "data:video/mp4;base64,AAAA",
+    "/tutorial/../../etc/passwd.mp4", "/tutorial/v.exe", "/tutorial/", "tutorial/v.mp4", "/tutorial/v.mp4?x=1", "/a b/v.mp4",
+  ])("descarta vídeo inválido %j (o slide fica só com o texto)", (src) => {
+    const [s] = normalizeSlides([slide({ type: "video", src })]);
+    expect(s.title).toBe("T");
+    expect(s.media).toBeNull();
+  });
+  it("capa inválida some, o vídeo continua", () => {
+    const [s] = normalizeSlides([slide({ type: "video", src: "/tutorial/v.mp4", poster: "https://evil.com/p.jpg" })]);
+    expect(s.media?.src).toBe("/tutorial/v.mp4");
+    expect(s.media?.poster).toBeNull();
+  });
+  it("o formulário do Admin avisa de caminho inválido", () => {
+    const base = { title: "x", slug: "x", slides: [{ title: "a", body: "b", ctaLabel: "", ctaRoute: "" }] };
+    expect(validateAnnouncementForm(base)).toBeNull();
+    expect(validateAnnouncementForm({ ...base, slides: [{ ...base.slides[0], mediaSrc: "/tutorial/v.mp4" }] })).toBeNull();
+    expect(validateAnnouncementForm({ ...base, slides: [{ ...base.slides[0], mediaSrc: "https://x.com/v.mp4" }] })).toMatch(/vídeo/);
+    expect(validateAnnouncementForm({ ...base, slides: [{ ...base.slides[0], mediaSrc: "/tutorial/v.mp4", mediaPoster: "/x.gif" }] })).toMatch(/capa/);
+  });
+});

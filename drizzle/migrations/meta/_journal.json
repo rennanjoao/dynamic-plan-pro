@@ -127,6 +127,13 @@
       "when": 1795963764525,
       "tag": "0017_exercise_substitution_learning",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796767200000,
+      "tag": "0018_dieta_novidade_e_pergunta",
+      "breakpoints": true
     }
   ]
 }
