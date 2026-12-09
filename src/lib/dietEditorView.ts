@@ -30,7 +30,8 @@ export function isBlankOption(opt: any): boolean {
   const hasContent = items.some(
     (it) =>
       text(it?.baseName) || text(it?.name) || text(it?.weight) ||
-      text(it?.substitution?.baseName) || text(it?.substitution?.name),
+      text(it?.substitution?.baseName) || text(it?.substitution?.name) ||
+      (Array.isArray(it?.substitutions) && it.substitutions.some((s: { baseName?: unknown; name?: unknown } | null) => text(s?.baseName) || text(s?.name))),
   );
   return !hasContent && !text(opt.notes) && isDefaultOptionTitle(opt.title);
 }

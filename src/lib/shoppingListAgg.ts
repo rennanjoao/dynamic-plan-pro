@@ -21,6 +21,8 @@
 
 // ─── Tipos públicos ────────────────────────────────────────────────────────────
 
+import { roundGramsForStudent } from "@/lib/studentRounding";
+
 export interface AggItem {
   name: string;        // nome normalizado (capitalizado para exibição)
   kind: string;        // "protein" | "carb" | "fat" | "veg" | "other"
@@ -229,7 +231,8 @@ export function formatQty(
   }
 
   const isVolume = unit === "ml";
-  const rounded = Math.round(grams);
+  // O aluno lê gramas redondas (de 5 em 5): 123 g aparece como 125 g.
+  const rounded = roundGramsForStudent(grams);
 
   if (rounded < 1000) {
     return `${rounded} ${isVolume ? "ml" : "g"}`;

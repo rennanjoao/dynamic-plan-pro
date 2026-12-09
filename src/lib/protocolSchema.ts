@@ -281,8 +281,12 @@ export const MealFoodItemSchema = z.preprocess(
     // Legado: alimento solto marcado como "opcional (não soma)". Mantido para
     // retrocompatibilidade — novos protocolos usam `substitution`.
     optional: z.boolean().optional(),
-    // Substituição opcional anexada (máx. 1 por alimento).
+    // Substituição opcional anexada (1 por alimento). Formato antigo: continua sendo lido.
     substitution: MealSubstitutionItemSchema.optional(),
+    // Lista de trocas do alimento (várias). Quando existe, vale no lugar de `substitution` e das
+    // frutas automáticas. Troca SEM `weight` = o aluno vê o peso equivalente calculado na hora
+    // (src/lib/foodSwaps.ts); com `weight` = valor fixo digitado pelo coach. Nunca soma nos macros.
+    substitutions: z.array(MealSubstitutionItemSchema).optional(),
     manualMacros: z.object({
       protein: z.number().default(0),
       carbs: z.number().default(0),

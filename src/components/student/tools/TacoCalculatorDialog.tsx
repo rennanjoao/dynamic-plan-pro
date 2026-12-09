@@ -26,6 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Calculator } from "lucide-react";
 import { equivalentGrams, type TacoFood, type TacoMode } from "@/data/tacoFoods";
 import { searchFoods } from "@/lib/foodSearch";
+import { roundGramsForStudent } from "@/lib/studentRounding";
 
 interface Props { trigger?: React.ReactNode }
 
@@ -183,7 +184,7 @@ export default function TacoCalculatorDialog({ trigger }: Props) {
           {result != null && (
             <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 mt-2">
               <p className="text-xs text-muted-foreground">Equivalente em {to?.name}</p>
-              <p className="text-2xl font-bold text-primary">{result.toFixed(0)} g</p>
+              <p className="text-2xl font-bold text-primary">{roundGramsForStudent(result)} g</p>
               <p className="text-[11px] text-muted-foreground mt-1">
                 Base: {grams} g de {from?.name} · {MODE_LABEL[mode]}
               </p>
