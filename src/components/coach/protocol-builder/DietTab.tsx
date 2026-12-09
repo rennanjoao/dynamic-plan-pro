@@ -22,7 +22,7 @@ import { toast } from "sonner";
 import {
   Plus, Trash2, ChevronDown, ChevronUp, Copy, BookmarkPlus, Library, UtensilsCrossed, Pill,
   ArrowUp, ArrowDown, Eye, AlertCircle, Sparkles, CheckCircle2, Loader2, TrendingUp,
-  Wand2, GripVertical, MoreHorizontal,
+  Wand2, GripVertical, MoreHorizontal, X,
 } from "lucide-react";
 import { toIndependentMeal } from "@/lib/mealCopy";
 import { DietTemplateQuickPicker } from "@/components/coach/DietTemplateQuickPicker";
@@ -47,6 +47,7 @@ import {
 import { searchFoods, type FoodHit } from "@/lib/foodSearch";
 import { isDefaultOptionTitle, mealFoodsPreview, visibleOptionIndexes } from "@/lib/dietEditorView";
 import { householdApprox } from "@/lib/householdMeasures";
+import { dominantMacroOf, equivalentGrams, fruitKeyOf, getItemSwaps, roundGramsForStudent } from "@/lib/foodSwaps";
 import { TACO_FOODS } from "@/data/tacoFoods";
 import { ENRICHED_FOODS } from "@/data/enrichedFoods";
 import type { StudentContext } from "@/lib/studentContext";
@@ -62,18 +63,16 @@ const CUT_VARIANT_PAIRS = [
 ];
 const TACO_DATA = FOOD_CATALOG.map((t, i) => ({ ...t, id: String(i), cookFactor: t.cookFactor ?? 1 }));
 
+const emptySwap = () => ({ name: "", baseName: "", weight: "", rawWeight: 0, cookFactor: 1, isTaco: false });
+
 /**
- * Regra de três: quantos gramas do alimento `hit` batem as mesmas kcal do
- * alimento principal `mainItem`. Retorna 0 quando não é possível calcular
- * (item principal sem kcal ou substituto sem tabela nutricional).
- * O valor é apenas uma sugestão inicial — o coach edita livremente depois.
+ * Trocas do alimento como o editor as mostra: a lista gravada (`substitutions`) ou, enquanto o
+ * coach não mexeu, a `substitution` antiga + as frutas automáticas (sem a marca `auto`, prontas
+ * para gravar quando o coach editar).
  */
-function equivalentGramsForKcal(mainItem: any, hit: FoodHit): number {
-  const mainKcal = calcItemMacros(mainItem).kcal;
-  const per100 = Number((hit as any)?.kcal) || 0;
-  if (!mainKcal || mainKcal <= 0 || per100 <= 0) return 0;
-  const grams = Math.round((mainKcal / per100) * 100);
-  return isFinite(grams) && grams > 0 ? grams : 0;
+function editableSwaps(it: any): any[] {
+  if (Array.isArray(it?.substitutions)) return it.substitutions;
+  return getItemSwaps(it).list.map(({ auto: _auto, ...rest }: any) => rest);
 }
 
 // ─── DietTab ─────────────────────────────────────────────────────────────────
@@ -338,6 +337,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
     const items = [...(opts[optIdx].items as any[])];
     items[itemIdx] = { ...items[itemIdx], ...patch };
     if (patch.substitution === undefined && "substitution" in patch) delete items[itemIdx].substitution;
+    if (patch.substitutions === undefined && "substitutions" in patch) delete items[itemIdx].substitutions;
     if (patch.isTaco === true) {
       items[itemIdx].name = items[itemIdx].baseName || items[itemIdx].name || "";
       items[itemIdx].weight = "";
@@ -345,13 +345,10 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
     updOption(mealIdx, kind, optIdx, { items });
   }
 
-  // Atualiza apenas a substituição anexada ao alimento (nunca soma nos macros).
-  function updSubstitution(mealIdx: number, kind: "carb" | "protein" | "fat", optIdx: number, itemIdx: number, patch: any) {
-    const opts = getOptsForKind(payload.meals[mealIdx], kind);
-    const items = [...(opts[optIdx].items as any[])];
-    const cur = items[itemIdx]?.substitution || {};
-    items[itemIdx] = { ...items[itemIdx], substitution: { ...cur, ...patch } };
-    updOption(mealIdx, kind, optIdx, { items });
+  // Grava a lista de trocas do alimento (nunca soma nos macros). A `substitution` antiga é absorvida
+  // pela lista na primeira edição; `undefined` volta ao automático (frutas da lista pronta).
+  function setItemSwaps(mealIdx: number, kind: "carb" | "protein" | "fat", optIdx: number, itemIdx: number, list: any[] | undefined) {
+    updItem(mealIdx, kind, optIdx, itemIdx, { substitutions: list, substitution: undefined });
   }
 
   function addItem(mealIdx: number, kind: "carb" | "protein" | "fat", optIdx: number) {
@@ -858,55 +855,19 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
                                     updItem(mealIdx, kind, optIdx, ii, patch);
                                   }}
                                   onRemove={() => rmItem(mealIdx, kind, optIdx, ii)}
-                                  // Substituição opcional só pelo menu ⋯ do alimento (decisão 4 da auditoria).
-                                  onAddSubstitution={it.substitution ? null : () => updItem(mealIdx, kind, optIdx, ii, { substitution: { name: "", baseName: "", weight: "", rawWeight: 0, cookFactor: 1, isTaco: false } })}
+                                  // Trocas só pelo menu ⋯ do alimento (decisão 4 da auditoria): cada clique soma uma troca.
+                                  onAddSubstitution={() => setItemSwaps(mealIdx, kind, optIdx, ii, [...editableSwaps(it), emptySwap()])}
                                   testId={`food-${mealIdx}-${kind}-${optIdx}-${ii}`}
                                   showHousehold={!!payload.setup.showHouseholdMeasures}
                                 />
 
-                                {/* Substituição opcional anexada (máx. 1 por alimento) */}
-                                {it.substitution && (
-                                  <div className="mt-1 ml-2 pl-2.5 border-l-2 border-dashed border-amber-500/40 space-y-1">
-                                    <span className="text-[11px] text-amber-500 font-bold uppercase tracking-wider">
-                                      ↳ 🔁 Substituição opcional (não soma)
-                                    </span>
-                                    <FoodRow
-                                      it={it.substitution}
-                                      kind={kind}
-                                      onPickTaco={(taco) => {
-                                        const isInd = taco.source === "industrial";
-                                        const grams = equivalentGramsForKcal(it, taco);
-                                        updSubstitution(mealIdx, kind, optIdx, ii, {
-                                          baseName: taco.name,
-                                          name: taco.name,
-                                          isTaco: !isInd,
-                                          isIndustrial: isInd,
-                                          cookFactor: taco.cookFactor ?? 1,
-                                          weight: grams > 0 ? `${grams}g` : "",
-                                          rawWeight: grams > 0 ? grams : 0,
-                                        });
-                                        if (grams > 0) {
-                                          toast.success(`Quantidade equivalente calculada: ${grams}g (mesma kcal do alimento principal)`, {
-                                            description: "Você pode editar o valor manualmente.",
-                                          });
-                                        }
-                                      }}
-                                      onChangeName={(name) => updSubstitution(mealIdx, kind, optIdx, ii, { name, baseName: name, isTaco: false, isIndustrial: false, cookFactor: 1, rawWeight: 0 })}
-                                      onChangeWeight={(w) => {
-                                        const sub = it.substitution || {};
-                                        const patch: any = { weight: w };
-                                        if (sub.isTaco || sub.isIndustrial) {
-                                          const { grams } = resolveQuantity(sub, w);
-                                          patch.rawWeight = isFinite(grams) && grams > 0 ? grams : 0;
-                                        }
-                                        updSubstitution(mealIdx, kind, optIdx, ii, patch);
-                                      }}
-                                      onRemove={() => updItem(mealIdx, kind, optIdx, ii, { substitution: undefined })}
-                                      removeLabel="Remover substituição"
-                                      showHousehold={!!payload.setup.showHouseholdMeasures}
-                                    />
-                                  </div>
-                                )}
+                                <SwapsEditor
+                                  it={it}
+                                  kind={kind}
+                                  showHousehold={!!payload.setup.showHouseholdMeasures}
+                                  onChange={(list) => setItemSwaps(mealIdx, kind, optIdx, ii, list)}
+                                  onRestore={() => setItemSwaps(mealIdx, kind, optIdx, ii, undefined)}
+                                />
                               </div>
                             ))}
 
@@ -1075,7 +1036,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
  * ("2 uni" → 2 unidades = 100 g) e os macros do item, incluindo fibra. Substitui o antigo
  * seletor de medida/unidade: a unidade é reconhecida pelo próprio texto.
  */
-function QuantityFeedback({ it, showHousehold = false }: { it: any; showHousehold?: boolean }) {
+function QuantityFeedback({ it, showHousehold = false, emptyHint }: { it: any; showHousehold?: boolean; emptyHint?: string }) {
   const linked = it.isTaco === true || it.isIndustrial === true;
   const text = String(it.weight ?? "").trim();
 
@@ -1087,6 +1048,9 @@ function QuantityFeedback({ it, showHousehold = false }: { it: any; showHousehol
     return <p className="pl-[3.9rem] sm:pl-1 text-[11px] text-muted-foreground">Item opcional (legado) — não soma nos macros.</p>;
   }
   if (!text) {
+    if (emptyHint) {
+      return <p className="pl-[3.9rem] sm:pl-1 text-[11px] text-muted-foreground" data-testid="swap-auto-hint">{emptyHint}</p>;
+    }
     const hints = quantityHintsFor(it);
     return (
       <p className="pl-[3.9rem] sm:pl-1 text-[11px] text-muted-foreground">
@@ -1127,8 +1091,150 @@ function QuantityFeedback({ it, showHousehold = false }: { it: any; showHousehol
   );
 }
 
+const MACRO_LABEL = { carbs: "carboidrato", protein: "proteína", fat: "gordura" } as const;
+
+/**
+ * Trocas de UM alimento. O aluno vê cada uma como botão "ou …" e escolhe uma (nunca soma nos
+ * macros). Sem peso digitado, o aluno vê o peso equivalente calculado na hora, pelo macro
+ * principal do alimento (carbo p/ carbo e fruta, proteína p/ proteína, gordura p/ gordura).
+ * Frutas da lista pronta já trazem as outras frutas como troca automática: dá para tirar (✕),
+ * trocar ou voltar ao automático.
+ */
+function SwapsEditor({
+  it, kind, showHousehold, onChange, onRestore,
+}: {
+  it: any;
+  kind: "carb" | "protein" | "fat";
+  showHousehold: boolean;
+  onChange: (list: any[]) => void;
+  onRestore: () => void;
+}) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const sw = getItemSwaps(it);
+  const rows = editableSwaps(it);
+  const canRestore = sw.explicit && fruitKeyOf(it) !== null;
+  if (!rows.length && !canRestore) return null;
+
+  const macro = MACRO_LABEL[dominantMacroOf(it, kind)];
+  const nameOf = (r: any) => String(r?.baseName || r?.name || "").trim();
+  const linked = (r: any) => r?.isTaco === true || r?.isIndustrial === true;
+  const patchRow = (i: number, patch: any) => onChange(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const removeRow = (i: number) => { setEditing(null); onChange(rows.filter((_, k) => k !== i)); };
+
+  return (
+    <div className="mt-1 ml-2 pl-2.5 border-l-2 border-dashed border-amber-500/40 space-y-1" data-testid="swaps-editor">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        <span className="text-[11px] text-amber-500 font-bold uppercase tracking-wider">
+          ↳ 🔁 Trocas (não somam)
+        </span>
+        {sw.auto && !sw.explicit && (
+          <span className="text-[11px] text-muted-foreground">automático: as outras frutas da lista</span>
+        )}
+        {canRestore && (
+          <button type="button" onClick={() => { setEditing(null); onRestore(); }} className="text-[11px] text-primary hover:underline">
+            Restaurar frutas automáticas
+          </button>
+        )}
+      </div>
+
+      {rows.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" data-testid="swap-chips">
+          {rows.map((r, i) => {
+            if (!linked(r) || !nameOf(r) || editing === i) return null;
+            const typed = String(r.weight ?? "").trim();
+            const eq = equivalentGrams(it, r, kind);
+            return (
+              <span key={i} className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setEditing(i)}
+                  className="pl-2 pr-1 py-0.5 text-left hover:text-primary"
+                  title="Clique para fixar um peso ou trocar o alimento"
+                  aria-label={`Editar troca ${nameOf(r)}`}
+                >
+                  {nameOf(r)}{" "}
+                  <span className="tabular-nums text-muted-foreground">
+                    {typed ? `· ${typed} (fixo)` : eq ? `≈ ${roundGramsForStudent(eq)} g` : "· sem peso"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeRow(i)}
+                  className="pr-1.5 pl-0.5 py-0.5 text-muted-foreground hover:text-destructive"
+                  title="Tirar esta troca"
+                  aria-label={`Remover troca ${nameOf(r)}`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {rows.map((r, i) => {
+        if (linked(r) && nameOf(r) && editing !== i) return null;
+        const typed = String(r.weight ?? "").trim();
+        const eq = linked(r) ? equivalentGrams(it, r, kind) : null;
+        const q = typed && linked(r) ? resolveQuantity(r, typed) : null;
+        const far = !!(q && q.status === "ok" && eq && Math.abs(q.grams - eq) / eq > 0.12);
+        const emptyHint = !linked(r)
+          ? undefined
+          : eq
+            ? `Automático: o aluno vê ≈ ${roundGramsForStudent(eq)} g (mesmo ${macro} do alimento principal). Digite um peso só para fixar outro.`
+            : "Digite a quantidade do alimento principal para o sistema calcular o equivalente.";
+        return (
+          <div key={i} className="space-y-0.5">
+            <FoodRow
+              it={r}
+              kind={kind}
+              onPickTaco={(taco) => {
+                const isInd = taco.source === "industrial";
+                // Sem peso = automático (o equivalente é calculado na hora para o aluno).
+                patchRow(i, {
+                  baseName: taco.name, name: taco.name, isTaco: !isInd, isIndustrial: isInd,
+                  cookFactor: taco.cookFactor ?? 1, weight: "", rawWeight: 0,
+                });
+              }}
+              onChangeName={(name) => patchRow(i, { name, baseName: name, isTaco: false, isIndustrial: false, cookFactor: 1, rawWeight: 0 })}
+              onChangeWeight={(w) => {
+                const patch: any = { weight: w };
+                if (linked(r)) {
+                  const { grams } = resolveQuantity(r, w);
+                  patch.rawWeight = isFinite(grams) && grams > 0 ? grams : 0;
+                }
+                patchRow(i, patch);
+              }}
+              onRemove={() => removeRow(i)}
+              removeLabel="Remover troca"
+              showHousehold={showHousehold}
+              weightPlaceholder={linked(r) ? "vazio = automático" : undefined}
+              emptyHint={emptyHint}
+            />
+            {far && eq && (
+              <p className="pl-[3.9rem] sm:pl-1 flex flex-wrap items-center gap-x-2 text-[11px] text-amber-600" data-testid="swap-far-hint">
+                <AlertCircle className="w-3 h-3 shrink-0" />
+                <span>O equivalente em {macro} seria ≈ {roundGramsForStudent(eq)} g.</span>
+                <button type="button" className="text-primary hover:underline" onClick={() => patchRow(i, { weight: "", rawWeight: 0 })}>
+                  Usar automático
+                </button>
+              </p>
+            )}
+            {editing === i && nameOf(r) && (
+              <button type="button" onClick={() => setEditing(null)} className="pl-[3.9rem] sm:pl-1 text-[11px] text-primary hover:underline">
+                Pronto
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function FoodRow({
   it, onPickTaco, onChangeName, onChangeWeight, onRemove, onAddSubstitution, removeLabel = "Remover alimento", testId, showHousehold = false,
+  weightPlaceholder, emptyHint,
 }: {
   it: any;
   kind: "carb" | "protein" | "fat";
@@ -1145,6 +1251,9 @@ function FoodRow({
   removeLabel?: string;
   testId?: string;
   showHousehold?: boolean;
+  /** Troca sem peso fixo: texto do campo e a explicação do automático. */
+  weightPlaceholder?: string;
+  emptyHint?: string;
 }) {
   const [focused, setFocused] = useState(false);
   const rawQ = (it.baseName || it.name || "").toString().trim();
@@ -1259,7 +1368,7 @@ function FoodRow({
               const q = resolveQuantity(it, current);
               if (q.status === "ok" && q.canonicalText && q.canonicalText !== current) onChangeWeight(q.canonicalText);
             }}
-            placeholder={it.isTaco || it.isIndustrial ? "ex: 150g · 2 uni · 3 fatias" : "ex: 8 unidades, 200g…"}
+            placeholder={weightPlaceholder ?? (it.isTaco || it.isIndustrial ? "ex: 150g · 2 uni · 3 fatias" : "ex: 8 unidades, 200g…")}
             className="h-8 text-xs flex-1 min-w-0"
           />
           {it.isTaco && (
@@ -1271,7 +1380,7 @@ function FoodRow({
           {menu}
         </div>
       </div>
-      <QuantityFeedback it={it} showHousehold={showHousehold} />
+      <QuantityFeedback it={it} showHousehold={showHousehold} emptyHint={emptyHint} />
     </>
   );
 }

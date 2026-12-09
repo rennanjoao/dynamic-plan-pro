@@ -84,15 +84,21 @@ describe("Aba Dieta enxuta", () => {
     expect(screen.getByTestId("option-1-carb-1")).toBeInTheDocument();
   });
 
-  it("substituição opcional só pelo menu ⋯ do alimento", async () => {
+  it("troca do alimento só pelo menu ⋯; cada clique soma uma troca (lista `substitutions`)", async () => {
     render(<Harness />);
     await userEvent.click(screen.getByTestId("meal-summary-1"));
-    expect(screen.queryByText(/substituição opcional/i)).toBeNull();
+    expect(screen.queryByText(/Trocas \(não somam\)/i)).toBeNull();
     await userEvent.click(screen.getByTestId("food-1-carb-0-0-menu"));
     await userEvent.click(await screen.findByRole("menuitem", { name: /Adicionar substituição/ }));
-    const last = spy.mock.calls.at(-1)![0] as ProtocolPayload;
-    expect(last.meals[1].options[0].items[0].substitution).toBeTruthy();
-    expect(screen.getByText(/Substituição opcional \(não soma\)/i)).toBeInTheDocument();
+    let last = spy.mock.calls.at(-1)![0] as ProtocolPayload;
+    expect(last.meals[1].options[0].items[0].substitutions).toHaveLength(1);
+    expect(last.meals[1].options[0].items[0].substitution).toBeUndefined();
+    expect(screen.getByText(/Trocas \(não somam\)/i)).toBeInTheDocument();
+    // várias trocas por alimento
+    await userEvent.click(screen.getByTestId("food-1-carb-0-0-menu"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Adicionar substituição/ }));
+    last = spy.mock.calls.at(-1)![0] as ProtocolPayload;
+    expect(last.meals[1].options[0].items[0].substitutions).toHaveLength(2);
   });
 
   it("observações aparecem só quando o coach pede", async () => {

@@ -60,7 +60,12 @@ describe("formatQty", () => {
   it("< 1000g em gramas", () => expect(formatQty(150)).toBe("150 g"));
   it("= 1000g em kg inteiro", () => expect(formatQty(1000)).toBe("1 kg"));
   it("> 1000g com 2 decimais", () => expect(formatQty(1500)).toBe("1.50 kg"));
-  it("arredonda gramas", () => expect(formatQty(150.6)).toBe("151 g"));
+  it("arredonda gramas de 5 em 5 (o aluno lê números redondos)", () => {
+    expect(formatQty(150.6)).toBe("150 g");
+    expect(formatQty(123)).toBe("125 g");
+    expect(formatQty(112)).toBe("110 g");
+  });
+  it("abaixo de 10 g mantém o número inteiro", () => expect(formatQty(3.2)).toBe("3 g"));
 });
 
 describe("aggregateShoppingList", () => {

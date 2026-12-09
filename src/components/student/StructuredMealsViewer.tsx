@@ -15,8 +15,15 @@ import { motion } from "framer-motion";
 import { Clock, Flame, Dna, Wheat, Droplets, Salad, Check } from "lucide-react";
 import { type CarbMode } from "@/components/student/CarbCycleSelector";
 import StickyDietBar from "@/components/student/StickyDietBar";
-import { calcItemMacros } from "@/lib/macroCalc";
+import { calcItemMacros, resolveQuantity } from "@/lib/macroCalc";
 import { hasHouseholdWord, householdApprox } from "@/lib/householdMeasures";
+import {
+  filledOptionsByKind, fruitKeyOf, getItemSwaps, mealOptionCount, mealOptionLabel, pickOption,
+  roundGramsForStudent, swapWeightText,
+} from "@/lib/foodSwaps";
+import { useDietChoices } from "@/hooks/useDietChoices";
+import MealOptionPicker from "@/components/student/MealOptionPicker";
+import FoodSwapRow, { type FoodView } from "@/components/student/FoodSwapRow";
 
 // "Mostrar medidas caseiras ao aluno" (protocolo deste aluno → setup.showHouseholdMeasures).
 const HouseholdCtx = createContext(false);
@@ -126,13 +133,16 @@ export function applySmartMath(
       ? 1 - lowPct / 100
       : 1;
   const cookedMult = isCooked ? getCookedMultiplier(foodName || text) : 1;
+  // O aluno lê gramas redondas (de 5 em 5): 123 g aparece como 125 g. Os macros seguem exatos.
+  // `\b` no fim evita pegar "12 gotas" como se fossem 12 g.
   const out = text.replace(
-    /(\d+(?:[.,]\d+)?)(\s*)(g|ml|kg)/gi,
+    /(\d+(?:[.,]\d+)?)(\s*)(kg|ml|gramas?|grs?|g)\b/gi,
     (_, num, sp, unit) => {
       let v = Number(String(num).replace(",", "."));
       if (isCarbGroup) v *= carbMult;
       v *= cookedMult;
-      return `${Math.round(v)}${sp}${unit}`;
+      const shown = String(unit).toLowerCase() === "kg" ? Math.round(v) : roundGramsForStudent(v);
+      return `${shown}${sp}${unit}`;
     },
   );
   return out;
@@ -161,7 +171,7 @@ function mealHasCookable(meal: any): boolean {
   return opts.some(
     (o: any) =>
       Array.isArray(o?.items) &&
-      o.items.some((it: any) => isConvertible(it) || isConvertible(it?.substitution)),
+      o.items.some((it: any) => isConvertible(it) || getItemSwaps(it).list.some((sw) => isConvertible(sw))),
   );
 }
 
@@ -169,13 +179,15 @@ function calculateRealTotals(
   meals: any[],
   carbMode: CarbMode,
   highPct: number,
-  lowPct: number
+  lowPct: number,
+  /** Opção escolhida pelo aluno em cada refeição (paralelo a `meals`); sem isso, a Opção 1. */
+  picks?: number[],
 ) {
   let totalP = 0;
   let totalC = 0;
   let totalF = 0;
 
-  meals.forEach((meal) => {
+  meals.forEach((meal, mealPos) => {
     // Isola as refeições que não participam do ciclo
     const effectiveMode = meal.carbCycle === false ? "base" : carbMode;
     const carbMult =
@@ -186,13 +198,15 @@ function calculateRealTotals(
         : 1;
 
     const opts: any[] = Array.isArray(meal.options) ? meal.options : [];
-    const seenKind: Record<string, boolean> = {};
+    const pick = picks?.[mealPos] ?? 0;
+    const byKind: Record<string, any[]> = {};
+    opts.forEach((o) => { (byKind[o?.kind || "other"] ||= []).push(o); });
+    const filledByKind = filledOptionsByKind(meal);
 
-    opts.forEach((opt) => {
-      const kind = opt?.kind || "other";
-      // Soma apenas a Opção Principal (Opção 1) no placar
-      if (seenKind[kind]) return;
-      seenKind[kind] = true;
+    Object.entries(byKind).forEach(([kind, list]) => {
+      // Soma UMA opção por grupo: a que o aluno escolheu hoje (padrão: a Opção 1). Grupo sem a opção
+      // escolhida repete a Opção 1 dele. É a mesma opção que a tela mostra (só conta as preenchidas).
+      const opt = pickOption(filledByKind[kind] ?? [], pick) ?? list[0];
 
       const isCarbGroup = kind === "carb";
       const items: any[] = Array.isArray(opt?.items) ? opt.items : [];
@@ -227,8 +241,6 @@ const KIND_META = {
 
 type Kind = keyof typeof KIND_META;
 
-const OPTION_LABELS = ["OPÇÃO PRINCIPAL", "OPÇÃO ALTERNATIVA", "OPÇÃO 3", "OPÇÃO 4", "OPÇÃO 5"];
-
 // ─── NutritionStrategyHeader — macros recalculados de forma exata ─────────────
 function NutritionStrategyHeader({
   payload,
@@ -236,6 +248,7 @@ function NutritionStrategyHeader({
   highPct,
   lowPct,
   meals: mealsProp,
+  optionPicks,
 }: {
   payload: any;
   carbMode: CarbMode;
@@ -243,6 +256,8 @@ function NutritionStrategyHeader({
   lowPct: number;
   /** Refeições consideradas no cálculo (já filtradas por tipo de dia). */
   meals?: any[];
+  /** Opção escolhida em cada refeição de `meals` (mesma ordem). */
+  optionPicks?: number[];
 }) {
   const meals: any[] = Array.isArray(mealsProp)
     ? mealsProp
@@ -250,7 +265,7 @@ function NutritionStrategyHeader({
 
   // Usa os macros REAIS dos alimentos quando disponíveis; caso contrário,
   // cai para os macros-meta definidos pelo coach (payload.macros).
-  const realTotals = calculateRealTotals(meals, carbMode, highPct, lowPct);
+  const realTotals = calculateRealTotals(meals, carbMode, highPct, lowPct, optionPicks);
   const hasRealData = realTotals.protein > 0 || realTotals.carbs > 0 || realTotals.fat > 0;
 
   const m = payload?.macros ?? {};
@@ -338,15 +353,31 @@ function householdFor(weightText: string, rawName: string, isCooked: boolean): s
   return householdApprox(shown, grams);
 }
 
+/**
+ * "média de 75 g" ao lado de uma medida que o coach digitou ("3 fatias", "1 unidade"). Só aparece
+ * quando o próprio alimento tem esse peso cadastrado (porção ou peso da unidade) — nunca inventa.
+ */
+function avgFor(weightText: string, rawName: string): string | null {
+  const w = String(weightText || "").trim();
+  if (!w || !hasHouseholdWord(w)) return null;
+  const q = resolveQuantity({ name: rawName, baseName: rawName }, w);
+  if (q.status !== "ok" || !q.isUnit || !(q.grams > 0)) return null;
+  return `média de ${roundGramsForStudent(q.grams)} g`;
+}
+
 function MacroSection({
-  kind, opts, mode, isCooked, highPct, lowPct, mealName,
+  kind, opts, mode, isCooked, highPct, lowPct, mealName, optIdx, mealIndex, swapFor, onSwap,
 }: {
   kind: Kind; opts: any[]; mode: CarbMode; isCooked: boolean; highPct: number; lowPct: number; mealName: string;
+  /** Opção da refeição que o aluno escolheu (0 = Opção 1). Grupo sem essa opção repete a primeira. */
+  optIdx: number;
+  mealIndex: number;
+  swapFor: (key: string) => number | null;
+  onSwap: (key: string, index: number | null) => void;
 }) {
   const showHousehold = useContext(HouseholdCtx);
   const cfg = KIND_META[kind];
   const isCarb = kind === "carb";
-  const [showAlternatives, setShowAlternatives] = useState(false);
 
   const filledOpts = opts.filter(
     (o: any) =>
@@ -355,50 +386,81 @@ function MacroSection({
   );
   if (!filledOpts.length) return null;
 
-  const hasAlternatives = filledOpts.length > 1;
-  // A macro no topo da tela sempre soma a primeira opção — então é ela que
-  // fica em destaque por padrão. As demais são substituições, não itens
-  // extras: ficam escondidas atrás de um toque explícito, em vez de
-  // empilhadas junto da opção principal.
-  const visibleOpts = showAlternatives ? filledOpts : filledOpts.slice(0, 1);
+  // A opção escolhida é UMA refeição completa: o aluno vê só ela (a escolha é feita no seletor
+  // da refeição, no topo do card). O placar de macros soma essa mesma opção.
+  const opt = pickOption(filledOpts, optIdx);
+  if (!opt) return null;
+  const chosenIdx = filledOpts.indexOf(opt);
 
-  const renderItems = (opt: any) => {
-    const items = (opt.items as any[])
-      .map((it: any) => {
-        const name = stripHtml(it?.baseName || it?.name || "");
-        if (!name) return null;
-        // CORREÇÃO: prioriza o weight textual do coach (preserva 'unidades', 'fatias', etc.).
-        // rawWeight (gramas internas TACO) é usado apenas quando weight está vazio ou é só número.
-        // CADA item (principal e substituição) converte com o PRÓPRIO fator — antes a
-        // substituição herdava o fator do item principal (ex.: batata doce × 2,7 do arroz).
-        const resolveWeight = (src: any, srcName: string) => {
-          const weightStr = stripHtml(src?.weight || "");
-          const hasUnitWord = /un|unid|fatia|ovo|colher|copo|porc/i.test(weightStr);
-          const rawText = hasUnitWord
-            ? weightStr
-            : (src?.rawWeight ? `${src.rawWeight}g` : weightStr);
-          return rawText
-            ? applySmartMath(rawText, mode, isCooked, isCarb, srcName, highPct, lowPct)
-            : "";
-        };
-        const sub = it?.substitution;
-        const subName = stripHtml(sub?.baseName || sub?.name || "");
-        const weight = resolveWeight(it, name);
-        const subWeight = subName ? resolveWeight(sub, subName) : "";
-        return {
-          // No modo Cozido o nome acompanha o peso: "(cru)" → "(cozido)".
-          name: displayFoodName(name, isCooked),
-          weight,
-          household: showHousehold ? householdFor(weight, name, isCooked) : null,
-          sub: subName
-            ? { name: displayFoodName(subName, isCooked), weight: subWeight, household: showHousehold ? householdFor(subWeight, subName, isCooked) : null }
-            : null,
-        };
-      })
-      .filter(Boolean) as { name: string; weight: string; household: string | null; sub: { name: string; weight: string; household: string | null } | null }[];
-    return items;
+  // CORREÇÃO: prioriza o weight textual do coach (preserva 'unidades', 'fatias', etc.).
+  // rawWeight (gramas internas TACO) é usado apenas quando weight está vazio ou é só número.
+  // CADA item (principal e troca) converte com o PRÓPRIO fator — antes a substituição herdava o
+  // fator do item principal (ex.: batata doce × 2,7 do arroz).
+  const resolveWeight = (src: any, srcName: string) => {
+    const weightStr = stripHtml(src?.weight || "");
+    const hasUnitWord = /un|unid|fatia|ovo|colher|copo|porc/i.test(weightStr);
+    const rawText = hasUnitWord
+      ? weightStr
+      : (src?.rawWeight ? `${src.rawWeight}g` : weightStr);
+    return rawText
+      ? applySmartMath(rawText, mode, isCooked, isCarb, srcName, highPct, lowPct)
+      : "";
   };
+  const makeView = (displayName: string, weight: string, rawName: string): FoodView => ({
+    name: displayName,
+    weight: humanizeUnit(weight),
+    short: String(weight || "").replace(/(\d)\s*(kg|g|ml)\b/gi, "$1 $2"),
+    household: showHousehold ? householdFor(weight, rawName, isCooked) : null,
+    avg: avgFor(weight, rawName),
+  });
+  const swapKind = kind === "protein" || kind === "fat" ? kind : "carb";
 
+  type SwapView = { view: FoodView; idx: number; fruit: string | null };
+  type Row = { itemIdx: number; name: string; main: FoodView; swaps: SwapView[]; noun: string; mainFruit: string | null };
+  const built = ((opt.items as any[]) || [])
+    .map((it: any, itemIdx: number): Row | null => {
+      const name = stripHtml(it?.baseName || it?.name || "");
+      if (!name) return null;
+      // No modo Cozido o nome acompanha o peso: "(cru)" → "(cozido)".
+      const main = makeView(displayFoodName(name, isCooked), resolveWeight(it, name), name);
+      // Trocas: valor fixo do coach, ou o peso equivalente calculado na hora (mesmo macro principal).
+      // `idx` é a posição na lista completa — é ela que fica guardada na escolha do aluno.
+      const swaps = getItemSwaps(it).list
+        .map((sw, idx): SwapView | null => {
+          const swName = stripHtml(sw?.baseName || sw?.name || "");
+          if (!swName) return null;
+          const weight = stripHtml(sw?.weight || "")
+            ? resolveWeight(sw, swName)
+            : (() => {
+                const t = swapWeightText(it, sw, swapKind);
+                return t ? applySmartMath(t, mode, isCooked, isCarb, swName, highPct, lowPct) : "";
+              })();
+          // Troca automática sem peso calculável não aparece (não dá para mostrar sem inventar).
+          if (!weight && sw.auto) return null;
+          return { view: makeView(displayFoodName(swName, isCooked), weight, swName), idx, fruit: fruitKeyOf(sw) };
+        })
+        .filter(Boolean) as SwapView[];
+      return { itemIdx, name, main, swaps, noun: fruitKeyOf(it) ? "fruta" : "opção", mainFruit: fruitKeyOf(it) };
+    })
+    .filter(Boolean) as Row[];
+  if (!built.length) return null;
+
+  const swapKeyOf = (row: Row) => `${mealIndex}:${chosenIdx}:${kind}:${row.itemIdx}`;
+  // Fruta que cada linha mostra agora (a prescrita ou a que o aluno trocou). Uma fruta que já está
+  // no prato não é oferecida de novo como troca de outra linha (banana + mamão: cada uma tem o seu
+  // seletor, mas sem repetir a mesma fruta nas duas).
+  const shownFruit = built.map((row) => {
+    const picked = swapFor(swapKeyOf(row));
+    const chosen = picked !== null ? row.swaps.find((s) => s.idx === picked) : undefined;
+    return chosen ? chosen.fruit : row.mainFruit;
+  });
+  const rows = built.map((row, ri) => {
+    const taken = new Set(shownFruit.filter((f, k) => k !== ri && f) as string[]);
+    return { ...row, swaps: row.swaps.filter((s) => !(s.fruit && taken.has(s.fruit))) };
+  });
+
+  const optTitle = String(opt?.title || `Opção ${chosenIdx + 1}`);
+  const anchorBase = `meal-${slug(mealName)}-${kind}-${slug(optTitle)}`;
 
   return (
     <div className={`rounded-xl border ${cfg.border} ${cfg.bg} p-3`}>
@@ -407,77 +469,30 @@ function MacroSection({
         {cfg.label}
       </p>
 
-      <div className="space-y-3">
-        {visibleOpts.map((opt: any, i: number) => {
-          const optIdx = filledOpts.indexOf(opt);
-          const items = renderItems(opt);
-          if (!items.length) return null;
-
-          const optTitle = String(opt?.title || `Opção ${optIdx + 1}`);
-          const anchorBase = `meal-${slug(mealName)}-${kind}-${slug(optTitle)}`;
+      <ul className="space-y-1.5">
+        {rows.map((row) => {
+          const swapKey = swapKeyOf(row);
+          const picked = swapFor(swapKey);
+          const selected = picked === null ? -1 : row.swaps.findIndex((s) => s.idx === picked);
           return (
-            <div key={optIdx} className={i > 0 ? "pt-3 border-t border-white/5" : ""}>
-              {hasAlternatives && (
-                <p className="text-[11px] uppercase tracking-[0.15em] text-muted-foreground font-bold mb-1.5">
-                  {OPTION_LABELS[optIdx] ?? `OPÇÃO ${optIdx + 1}`}
-                </p>
-              )}
-              <ul className="space-y-1">
-                {items.map((item, ii) => (
-                  <li key={ii} id={`${anchorBase}-item-${slug(item.name)}`}>
-                    <div className="flex items-baseline justify-between gap-3 px-1">
-                      <span className="text-sm leading-snug text-foreground/90 break-words min-w-0 flex-1">
-                        {item.name}
-                      </span>
-                      {item.weight && (
-                        <span className={`text-xs tabular-nums shrink-0 font-bold ${cfg.color} text-right`}>
-                          {humanizeUnit(item.weight)}
-                          {item.household && (
-                            <span className="block text-[11px] font-medium text-muted-foreground" data-testid="household-approx">{item.household}</span>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    {item.sub && (
-                      <div className="mt-1 ml-4 pl-2.5 border-l-2 border-dashed border-amber-500/40 flex items-baseline justify-between gap-3">
-                        <span className="text-xs leading-snug text-muted-foreground break-words min-w-0 flex-1">
-                          <span className="text-amber-500 font-bold">↳ 🔁 Substituição opcional: </span>
-                          {item.sub.name}
-                        </span>
-                        {item.sub.weight && (
-                          <span className="text-xs tabular-nums shrink-0 font-bold text-amber-500 text-right">
-                            {humanizeUnit(item.sub.weight)}
-                            {item.sub.household && (
-                              <span className="block text-[11px] font-medium text-muted-foreground">{item.sub.household}</span>
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-
-              {opt.notes?.trim() && (
-                <p className="text-[11px] text-muted-foreground italic mt-1.5 pl-1">
-                  {stripHtml(opt.notes)}
-                </p>
-              )}
-            </div>
+            <FoodSwapRow
+              key={row.itemIdx}
+              anchorId={`${anchorBase}-item-${slug(row.main.name)}`}
+              main={row.main}
+              swaps={row.swaps.map((s) => s.view)}
+              selected={selected >= 0 ? selected : null}
+              onSelect={(i) => onSwap(swapKey, i === null ? null : row.swaps[i]?.idx ?? null)}
+              noun={row.noun}
+              colorClass={cfg.color}
+            />
           );
         })}
-      </div>
+      </ul>
 
-      {hasAlternatives && (
-        <button
-          type="button"
-          onClick={() => setShowAlternatives((v) => !v)}
-          className={`mt-3 text-[11px] font-bold ${cfg.color} opacity-80 hover:opacity-100 transition-opacity`}
-        >
-          {showAlternatives
-            ? "Ocultar outras opções"
-            : `Trocar por outra opção (${filledOpts.length - 1})`}
-        </button>
+      {opt.notes?.trim() && (
+        <p className="text-[11px] text-muted-foreground italic mt-1.5 pl-1">
+          {stripHtml(opt.notes)}
+        </p>
       )}
     </div>
   );
@@ -488,7 +503,7 @@ const MEAL_ICONS = ["☀️", "🥗", "💪", "🍽️", "🌙", "⚡", "🥤", 
 
 function MealCard({
   meal, index, mode, isCooked, highPct, lowPct, supplements, isChecked, onToggleChecked, isCurrent,
-  hasPair, isRestDay, onToggleRestDay,
+  hasPair, isRestDay, onToggleRestDay, optionIdx, onOptionChange, swapFor, onSwap,
 }: {
   meal: any;
   index: number;
@@ -504,6 +519,11 @@ function MealCard({
   hasPair?: boolean;
   isRestDay?: boolean;
   onToggleRestDay?: () => void;
+  /** Opção da refeição escolhida hoje (0 = Opção 1) e como mudar. */
+  optionIdx: number;
+  onOptionChange: (optionIdx: number) => void;
+  swapFor: (key: string) => number | null;
+  onSwap: (key: string, index: number | null) => void;
 }) {
   const [open, setOpen] = useState(isCurrent ?? index === 0);
 
@@ -522,6 +542,15 @@ function MealCard({
   const vegOpts     = allOptions.filter(
     (o: any) => o?.kind === "veg" || o?.kind === "vegetable" || o?.kind === "salad",
   );
+
+  // Opções da refeição: cada uma é uma refeição completa; o aluno escolhe uma no seletor do topo.
+  const optionCount = mealOptionCount(meal);
+  const selectedOption = Math.min(Math.max(0, optionIdx), optionCount - 1);
+  const optionLabels = useMemo(
+    () => Array.from({ length: optionCount }, (_, k) => mealOptionLabel(meal, k)),
+    [meal, optionCount],
+  );
+  const sectionProps = { optIdx: selectedOption, mealIndex: index, swapFor, onSwap };
 
   // Se a refeição individual não participa do ciclo de carbo, força "base"
   const effectiveMode: CarbMode = meal.carbCycle === false ? "base" : mode;
@@ -605,16 +634,19 @@ function MealCard({
 
       {open && (
         <div className="px-4 pb-4 space-y-2.5 border-t border-white/5 pt-3">
+          {optionCount > 1 && (
+            <MealOptionPicker labels={optionLabels} selected={selectedOption} onSelect={onOptionChange} />
+          )}
           {!isHidden("carb") && (
-            <MacroSection kind="carb" opts={carbOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} />
+            <MacroSection kind="carb" opts={carbOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} {...sectionProps} />
           )}
           {!isHidden("protein") && (
-            <MacroSection kind="protein" opts={proteinOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} />
+            <MacroSection kind="protein" opts={proteinOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} {...sectionProps} />
           )}
           {!isHidden("fat") && (
-            <MacroSection kind="fat" opts={fatOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} />
+            <MacroSection kind="fat" opts={fatOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} {...sectionProps} />
           )}
-          <MacroSection kind="veg" opts={vegOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} />
+          <MacroSection kind="veg" opts={vegOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} {...sectionProps} />
 
           {linkedSupps.length > 0 && (
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5 space-y-1">
@@ -667,6 +699,8 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
   }, []);
   const dayKey = localDateKey();
   const { checked, toggle } = useMealCheckins(uid, dayKey, meals.length);
+  // Opção de cada refeição e trocas de alimento que o aluno escolheu hoje (só no aparelho).
+  const choices = useDietChoices(uid, dayKey);
 
   // ── Contexto do dia ─────────────────────────────────────────────────────
   // Semana Corrida ligada: a semana (dias de treino/descanso + carbo) e os
@@ -937,6 +971,7 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
         highPct={highPct}
         lowPct={lowPct}
         meals={visibleMeals.map((v) => v.meal)}
+        optionPicks={visibleMeals.map((v) => choices.optionFor(v.originalIndex))}
       />
 
       {/* Barra sticky com os dois controles */}
@@ -970,6 +1005,10 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
             isCurrent={originalIndex === currentMealIndex}
             hasPair={!!meal?.pairId && validPairIds.has(meal.pairId)}
             isRestDay={dayTypeOf(meal) === "rest"}
+            optionIdx={choices.optionFor(originalIndex)}
+            onOptionChange={(i) => choices.setOption(originalIndex, i)}
+            swapFor={choices.swapFor}
+            onSwap={choices.setSwap}
             onToggleRestDay={(meal?.pairId && validPairIds.has(meal.pairId)) ? () => {
               const pairId = String(meal.pairId);
               const currentType = selectedDayTypeByPair[pairId] ?? defaultDayType;
