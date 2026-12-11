@@ -8,14 +8,14 @@
 // É um componente controlado e "burro": não busca nem grava nada. Quem decide
 // quando abrir e o que marcar como visto é o WhatsNewHost / o histórico.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Sparkles } from "lucide-react";
+import { Pause, Play, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { resolveIcon, sanitizeRoute, type WhatsNewSlide } from "@/lib/whatsNew";
+import { resolveIcon, sanitizeRoute, type WhatsNewMedia, type WhatsNewSlide } from "@/lib/whatsNew";
 
 interface WhatsNewDialogProps {
   open: boolean;
@@ -23,6 +23,62 @@ interface WhatsNewDialogProps {
   slides: WhatsNewSlide[];
   /** Chamado ao tocar no botão do slide (ex.: "Ver agora"). Recebe rota interna já validada. */
   onNavigate?: (route: string) => void;
+}
+
+/**
+ * Vídeo curto, legendado e SEM som: toca sozinho em loop (mudo, no próprio lugar), mas começa parado
+ * para quem pediu menos movimento, e sempre tem o botão de pausar. Se o arquivo não carregar, o slide
+ * volta a mostrar o ícone (o texto continua explicando tudo).
+ */
+function SlideVideo({
+  media, title, reduceMotion, onFail,
+}: {
+  media: WhatsNewMedia;
+  title: string;
+  reduceMotion: boolean;
+  onFail: () => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(!reduceMotion);
+
+  const toggle = () => {
+    const v = ref.current;
+    if (!v) return;
+    if (v.paused) {
+      void v.play?.();
+      setPlaying(true);
+    } else {
+      v.pause?.();
+      setPlaying(false);
+    }
+  };
+
+  return (
+    <div className="relative w-full">
+      <video
+        ref={ref}
+        src={media.src}
+        poster={media.poster ?? undefined}
+        muted
+        loop
+        playsInline
+        autoPlay={!reduceMotion}
+        preload="metadata"
+        aria-label={media.alt || `Vídeo sem som, com legendas: ${title}`}
+        onError={onFail}
+        className="w-full max-h-[50dvh] rounded-xl bg-black object-contain"
+        data-testid="whats-new-video"
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={playing ? "Pausar vídeo" : "Reproduzir vídeo"}
+        className="absolute bottom-2 right-2 h-9 w-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+      >
+        {playing ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4" aria-hidden="true" />}
+      </button>
+    </div>
+  );
 }
 
 function WhatsNewBody({
@@ -35,12 +91,14 @@ function WhatsNewBody({
   onNavigate?: (route: string) => void;
 }) {
   const [index, setIndex] = useState(0);
+  const [failedVideo, setFailedVideo] = useState<string | null>(null);
   const reduceMotion = useReducedMotion();
 
   const slide = slides[index];
   const isLast = index === slides.length - 1;
   const Icon = resolveIcon(slide.icon);
   const ctaRoute = sanitizeRoute(slide.cta?.route);
+  const media = slide.media && slide.media.src !== failedVideo ? slide.media : null;
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
@@ -55,9 +113,18 @@ function WhatsNewBody({
             className="flex flex-col items-center text-center gap-4 pt-2"
             aria-live="polite"
           >
-            <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
-              <Icon className="w-8 h-8" aria-hidden="true" />
-            </div>
+            {media ? (
+              <SlideVideo
+                media={media}
+                title={slide.title}
+                reduceMotion={!!reduceMotion}
+                onFail={() => setFailedVideo(media.src)}
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <Icon className="w-8 h-8" aria-hidden="true" />
+              </div>
+            )}
             <h3 className="text-lg font-semibold leading-snug">{slide.title}</h3>
             <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">{slide.body}</p>
             {ctaRoute && slide.cta && onNavigate && (

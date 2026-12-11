@@ -48,6 +48,9 @@ import { searchFoods, type FoodHit } from "@/lib/foodSearch";
 import { isDefaultOptionTitle, mealFoodsPreview, visibleOptionIndexes } from "@/lib/dietEditorView";
 import { householdApprox } from "@/lib/householdMeasures";
 import { dominantMacroOf, equivalentGrams, fruitKeyOf, getItemSwaps, roundGramsForStudent } from "@/lib/foodSwaps";
+import {
+  canHideKindInOption, filledOptionsByKind, isKindHiddenInOption, kindOptionsLabel, mealOptionCount, withKindInOption,
+} from "@/lib/mealOptions";
 import { TACO_FOODS } from "@/data/tacoFoods";
 import { ENRICHED_FOODS } from "@/data/enrichedFoods";
 import type { StudentContext } from "@/lib/studentContext";
@@ -557,6 +560,9 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
           </span>
         ) : null;
         const foods = mealFoodsPreview(m);
+        // Quantas opções o aluno escolhe nesta refeição: com 2+, cada grupo pode ser direcionado
+        // ("Aparece em: Op 1 / Op 2"), ex.: gordura só na Opção 2.
+        const mealOptTotal = mealOptionCount(m);
         const mealNotesKey = `${mealId}|notes`;
         const showMealNotes = !!String((m as any).notes ?? "").trim() || !!revealed[mealNotesKey];
         return (
@@ -705,6 +711,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
               return (
                 <div key={kind} className={`rounded-xl border ${cfg.border} ${cfg.bg} p-2.5 sm:p-3`}>
                   <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={() => toggleKind(mealIdx, kind)}
@@ -714,6 +721,15 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
                       <span className="hidden sm:inline">{cfg.label}</span>
                       <span className="sm:hidden">{cfg.short}</span>
                     </button>
+                    {kindOptionsLabel(m, kind) && (
+                      <span
+                        className="text-[11px] font-semibold px-1.5 py-0.5 rounded border border-border/60 text-muted-foreground whitespace-nowrap"
+                        data-testid={`directed-${mealIdx}-${kind}`}
+                      >
+                        {kindOptionsLabel(m, kind)}
+                      </span>
+                    )}
+                    </div>
                     <div className="flex items-center gap-3 shrink-0">
                       {!kindCollapsed && visible.length < 3 && (
                         <button
@@ -739,6 +755,52 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
                       </button>
                     </div>
                   </div>
+
+                  {!kindCollapsed && mealOptTotal >= 2 && (filledOptionsByKind(m)[kind]?.length ?? 0) > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-1.5 mb-2"
+                      role="group"
+                      aria-label={`Em quais opções ${cfg.label.toLowerCase()} aparece para o aluno`}
+                      data-testid={`appear-${mealIdx}-${kind}`}
+                    >
+                      <span
+                        className="text-[11px] text-muted-foreground"
+                        title="Desmarque a opção em que este grupo NÃO deve aparecer para o aluno"
+                      >
+                        Aparece em:
+                      </span>
+                      {Array.from({ length: mealOptTotal }, (_, k) => {
+                        const shown = !isKindHiddenInOption(m, kind, k);
+                        const locked = shown && !canHideKindInOption(m, kind, k);
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            aria-pressed={shown}
+                            disabled={locked}
+                            onClick={() =>
+                              updMealField(mealIdx, { optionHiddenKinds: withKindInOption(m, kind, k, !shown) } as any)
+                            }
+                            title={
+                              locked
+                                ? "Cada opção precisa ter pelo menos um grupo"
+                                : shown
+                                  ? `Aparece na Opção ${k + 1} — toque para esconder`
+                                  : `Não aparece na Opção ${k + 1} — toque para mostrar`
+                            }
+                            data-testid={`appear-${mealIdx}-${kind}-${k}`}
+                            className={`h-6 px-2 rounded-md border text-[11px] font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                              shown
+                                ? `${cfg.border} ${cfg.bg} ${cfg.color}`
+                                : "border-dashed border-border text-muted-foreground line-through"
+                            }`}
+                          >
+                            Op {k + 1}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {!kindCollapsed && <div className="space-y-2">
                     {visible.map((optIdx) => {

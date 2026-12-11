@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, MessageSquareText, Pencil, Plus, Trash2 } from "lucide-react";
 import { sb } from "@/integrations/supabase/untyped";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { WhatsNewDialog } from "@/components/student/WhatsNewDialog";
 import { formatDatePtBR } from "@/lib/formatDate";
+import { FEEDBACK_LABELS, summarizeFeedback, type FeedbackAnswer, type FeedbackRow } from "@/lib/announcementFollowUp";
 import {
   MAX_CTA_LABEL, MAX_SLIDE_BODY, MAX_SLIDE_TITLE, MAX_SLIDES_PER_ANNOUNCEMENT,
   WHATS_NEW_ICON_LABELS, normalizeSlides, slugify, validateAnnouncementForm,
@@ -35,6 +36,11 @@ interface SlideForm {
   body: string;
   ctaLabel: string;
   ctaRoute: string;
+  /** Vídeo curto (arquivo do app, ex.: /tutorial/novidade-dieta.mp4) e capa opcional. */
+  mediaSrc: string;
+  mediaPoster: string;
+  /** Texto alternativo do vídeo: não tem campo na tela, mas é preservado ao editar. */
+  mediaAlt: string;
 }
 
 interface FormState {
@@ -45,19 +51,25 @@ interface FormState {
   audience: "student" | "all";
   expires: string; // yyyy-mm-dd ou ""
   publish: boolean;
+  /** Na 2ª entrada depois de ver o aviso, pergunta se facilitou ou dificultou. */
+  askFeedback: boolean;
   slides: SlideForm[];
 }
 
 type DbError = Error & { code?: string };
 
-const emptySlide = (): SlideForm => ({ icon: "sparkles", title: "", body: "", ctaLabel: "", ctaRoute: "" });
+const emptySlide = (): SlideForm => ({
+  icon: "sparkles", title: "", body: "", ctaLabel: "", ctaRoute: "", mediaSrc: "", mediaPoster: "", mediaAlt: "",
+});
 const emptyForm = (): FormState => ({
-  id: null, title: "", slug: "", slugTouched: false, audience: "student", expires: "", publish: false, slides: [emptySlide()],
+  id: null, title: "", slug: "", slugTouched: false, audience: "student", expires: "", publish: false, askFeedback: false,
+  slides: [emptySlide()],
 });
 
 function toForm(a: Announcement): FormState {
   const slides = normalizeSlides(a.slides).map<SlideForm>((s) => ({
     icon: s.icon, title: s.title, body: s.body, ctaLabel: s.cta?.label ?? "", ctaRoute: s.cta?.route ?? "",
+    mediaSrc: s.media?.src ?? "", mediaPoster: s.media?.poster ?? "", mediaAlt: s.media?.alt ?? "",
   }));
   return {
     id: a.id,
@@ -67,6 +79,7 @@ function toForm(a: Announcement): FormState {
     audience: a.audience === "all" ? "all" : "student",
     expires: a.expires_at ? localDateKey(a.expires_at) : "",
     publish: a.is_active,
+    askFeedback: a.ask_feedback === true,
     slides: slides.length ? slides : [emptySlide()],
   };
 }
@@ -77,6 +90,14 @@ function toSlides(f: FormState): WhatsNewSlide[] {
     title: s.title.trim(),
     body: s.body.trim(),
     cta: s.ctaLabel.trim() && s.ctaRoute.trim() ? { label: s.ctaLabel.trim(), route: s.ctaRoute.trim() } : null,
+    media: s.mediaSrc.trim()
+      ? {
+          type: "video" as const,
+          src: s.mediaSrc.trim(),
+          poster: s.mediaPoster.trim() || null,
+          alt: s.mediaAlt.trim() || null,
+        }
+      : null,
   }));
 }
 
@@ -89,6 +110,7 @@ export function AnnouncementsAdmin() {
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState | null>(null);
   const [preview, setPreview] = useState<WhatsNewSlide[] | null>(null);
+  const [answersFor, setAnswersFor] = useState<Announcement | null>(null);
 
   const list = useQuery({
     queryKey: ["admin", "announcements"],
@@ -110,9 +132,27 @@ export function AnnouncementsAdmin() {
     },
   });
 
+  // Respostas "facilitou / ficou igual / dificultou". Se o SQL novo ainda não foi rodado a tabela não
+  // existe: a consulta falha em silêncio e só some o resumo.
+  const feedback = useQuery({
+    queryKey: ["admin", "announcement-feedback"],
+    retry: false,
+    queryFn: async (): Promise<FeedbackRow[]> => {
+      const { data, error } = await sb
+        .from("announcement_feedback")
+        .select("announcement_id,user_id,answer,comment,created_at")
+        .order("created_at", { ascending: false })
+        .limit(5000);
+      if (error) throw error;
+      return (data ?? []) as FeedbackRow[];
+    },
+  });
+  const feedbackSummary = summarizeFeedback(feedback.data ?? []);
+
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["admin", "announcements"] });
     void qc.invalidateQueries({ queryKey: ["admin", "announcement-views"] });
+    void qc.invalidateQueries({ queryKey: ["admin", "announcement-feedback"] });
   };
 
   const save = useMutation({
@@ -125,9 +165,14 @@ export function AnnouncementsAdmin() {
         is_active: f.publish,
         expires_at: f.expires ? new Date(`${f.expires}T23:59:59`).toISOString() : null,
       };
-      const { error } = f.id
-        ? await sb.from("app_announcements").update(payload).eq("id", f.id)
-        : await sb.from("app_announcements").insert(payload);
+      const write = (body: Record<string, unknown>) =>
+        f.id ? sb.from("app_announcements").update(body).eq("id", f.id) : sb.from("app_announcements").insert(body);
+      let { error } = await write({ ...payload, ask_feedback: f.askFeedback });
+      // SQL novo ainda não rodado (coluna ask_feedback não existe): salva sem a pergunta, sem travar o resto.
+      if (error && /ask_feedback/i.test(error.message ?? "")) {
+        ({ error } = await write(payload));
+        if (!error && f.askFeedback) toast.warning("Salvo, mas a pergunta só funciona depois de rodar o SQL novo no Supabase.");
+      }
       if (error) throw error;
     },
     onSuccess: () => {
@@ -225,6 +270,14 @@ export function AnnouncementsAdmin() {
                     {a.expires_at ? ` · expira em ${formatDatePtBR(a.expires_at)}` : ""}
                     {a.is_active ? ` · ${reach.data?.[a.id] ?? 0} aluno(s) viram` : ""}
                   </p>
+                  {a.ask_feedback === true && (
+                    <p className="text-[11px] text-muted-foreground" data-testid={`feedback-summary-${a.slug}`}>
+                      Pergunta na 2ª entrada ·{" "}
+                      {feedbackSummary[a.id]
+                        ? `${feedbackSummary[a.id].total} resposta(s): ${feedbackSummary[a.id].easier} facilitou · ${feedbackSummary[a.id].same} igual · ${feedbackSummary[a.id].harder} dificultou`
+                        : "nenhuma resposta ainda"}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -236,6 +289,11 @@ export function AnnouncementsAdmin() {
                       aria-label={`Publicar ${a.title}`}
                     />
                   </label>
+                  {a.ask_feedback === true && (
+                    <Button size="icon" variant="ghost" aria-label={`Ver respostas de ${a.title}`} onClick={() => setAnswersFor(a)}>
+                      <MessageSquareText className="w-4 h-4" />
+                    </Button>
+                  )}
                   <Button size="icon" variant="ghost" aria-label="Pré-visualizar" onClick={() => setPreview(slides)} disabled={slides.length === 0}>
                     <Eye className="w-4 h-4" />
                   </Button>
@@ -266,6 +324,8 @@ export function AnnouncementsAdmin() {
         slides={preview ?? []}
         onNavigate={(route) => toast.info(`No app do aluno este botão leva a: ${route}`)}
       />
+
+      <FeedbackAnswersDialog announcement={answersFor} rows={feedback.data ?? []} onClose={() => setAnswersFor(null)} />
 
       {/* Formulário */}
       <Dialog open={form !== null} onOpenChange={(o) => !o && setForm(null)}>
@@ -317,6 +377,19 @@ export function AnnouncementsAdmin() {
                   <Switch checked={form.publish} onCheckedChange={(v) => setForm({ ...form, publish: v })} />
                   Publicar para os alunos ao salvar
                 </label>
+                <label className="flex items-start gap-2 text-sm sm:col-span-2">
+                  <Switch
+                    checked={form.askFeedback}
+                    onCheckedChange={(v) => setForm({ ...form, askFeedback: v })}
+                    aria-label="Perguntar se facilitou ou dificultou"
+                  />
+                  <span>
+                    Perguntar na 2ª entrada se facilitou ou dificultou
+                    <span className="block text-[11px] text-muted-foreground">
+                      O aluno vê o aviso na 1ª entrada; ao voltar ao app (depois de 30 min) responde em 1 toque. As respostas aparecem aqui na lista.
+                    </span>
+                  </span>
+                </label>
               </div>
 
               <div className="space-y-3">
@@ -356,23 +429,33 @@ export function AnnouncementsAdmin() {
                           </Select>
                         </div>
                         <div className="space-y-1.5">
-                          <Label>Título do slide</Label>
-                          <Input value={s.title} maxLength={MAX_SLIDE_TITLE} onChange={(e) => patchSlide(i, { title: e.target.value })} />
+                          <Label htmlFor={`ann-slide-${i}-title`}>Título do slide</Label>
+                          <Input id={`ann-slide-${i}-title`} value={s.title} maxLength={MAX_SLIDE_TITLE} onChange={(e) => patchSlide(i, { title: e.target.value })} />
                         </div>
                       </div>
                       <div className="space-y-1.5">
-                        <Label>Para que serve (texto do slide)</Label>
-                        <Textarea value={s.body} rows={4} maxLength={MAX_SLIDE_BODY} onChange={(e) => patchSlide(i, { body: e.target.value })} />
+                        <Label htmlFor={`ann-slide-${i}-body`}>Para que serve (texto do slide)</Label>
+                        <Textarea id={`ann-slide-${i}-body`} value={s.body} rows={4} maxLength={MAX_SLIDE_BODY} onChange={(e) => patchSlide(i, { body: e.target.value })} />
                         <p className="text-[10px] text-muted-foreground text-right">{s.body.length}/{MAX_SLIDE_BODY}</p>
                       </div>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                          <Label>Botão (opcional) — texto</Label>
-                          <Input value={s.ctaLabel} maxLength={MAX_CTA_LABEL} placeholder="Ver agora" onChange={(e) => patchSlide(i, { ctaLabel: e.target.value })} />
+                          <Label htmlFor={`ann-slide-${i}-cta-label`}>Botão (opcional) — texto</Label>
+                          <Input id={`ann-slide-${i}-cta-label`} value={s.ctaLabel} maxLength={MAX_CTA_LABEL} placeholder="Ver agora" onChange={(e) => patchSlide(i, { ctaLabel: e.target.value })} />
                         </div>
                         <div className="space-y-1.5">
-                          <Label>Botão — rota no app</Label>
-                          <Input value={s.ctaRoute} placeholder="/workout-plan" onChange={(e) => patchSlide(i, { ctaRoute: e.target.value })} />
+                          <Label htmlFor={`ann-slide-${i}-cta-route`}>Botão — rota no app</Label>
+                          <Input id={`ann-slide-${i}-cta-route`} value={s.ctaRoute} placeholder="/workout-plan" onChange={(e) => patchSlide(i, { ctaRoute: e.target.value })} />
+                        </div>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`ann-slide-${i}-media`}>Vídeo curto sem fala (opcional) — arquivo</Label>
+                          <Input id={`ann-slide-${i}-media`} value={s.mediaSrc} placeholder="/tutorial/novidade.mp4" onChange={(e) => patchSlide(i, { mediaSrc: e.target.value })} />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`ann-slide-${i}-poster`}>Vídeo — imagem de capa (opcional)</Label>
+                          <Input id={`ann-slide-${i}-poster`} value={s.mediaPoster} placeholder="/tutorial/novidade.jpg" onChange={(e) => patchSlide(i, { mediaPoster: e.target.value })} />
                         </div>
                       </div>
                     </CardContent>
@@ -383,6 +466,10 @@ export function AnnouncementsAdmin() {
                     <Plus className="w-4 h-4" /> Adicionar slide
                   </Button>
                 )}
+                <p className="text-[11px] text-muted-foreground">
+                  Vídeo: coloque o arquivo (mp4/webm, com legendas na imagem e sem som) na pasta public/tutorial do projeto e escreva o caminho,
+                  como /tutorial/novidade.mp4.
+                </p>
                 <p className="text-[11px] text-muted-foreground">
                   Rotas úteis: /student-area, /workout-plan, /routine (dieta), /supplements, /evolution, /check-in. Para destacar um item, acrescente
                   ?highlight=id (ex.: /routine?highlight=tool-tpm).
@@ -405,6 +492,71 @@ export function AnnouncementsAdmin() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+const ANSWER_VARIANT: Record<FeedbackAnswer, "success" | "secondary" | "destructive"> = {
+  easier: "success",
+  same: "secondary",
+  harder: "destructive",
+};
+
+/** Respostas de um aviso, com o nome do aluno (quando o perfil pode ser lido) e o comentário. */
+function FeedbackAnswersDialog({
+  announcement, rows, onClose,
+}: {
+  announcement: Announcement | null;
+  rows: FeedbackRow[];
+  onClose: () => void;
+}) {
+  const mine = announcement ? rows.filter((r) => r.announcement_id === announcement.id) : [];
+  const ids = Array.from(new Set(mine.map((r) => r.user_id)));
+  const names = useQuery({
+    queryKey: ["admin", "announcement-feedback-names", announcement?.id, ids.length],
+    enabled: !!announcement && ids.length > 0,
+    retry: false,
+    queryFn: async (): Promise<Record<string, string>> => {
+      const { data, error } = await sb.from("profiles").select("user_id,full_name").in("user_id", ids);
+      if (error) throw error;
+      const out: Record<string, string> = {};
+      for (const p of (data ?? []) as { user_id: string; full_name: string | null }[]) {
+        if (p.full_name) out[p.user_id] = p.full_name;
+      }
+      return out;
+    },
+  });
+  const summary = announcement ? summarizeFeedback(mine)[announcement.id] : undefined;
+
+  return (
+    <Dialog open={announcement !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg max-h-[85dvh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>Respostas: {announcement?.title}</DialogTitle>
+          <DialogDescription>
+            {summary
+              ? `${summary.total} resposta(s): ${summary.easier} facilitou · ${summary.same} igual · ${summary.harder} dificultou`
+              : "Ninguém respondeu ainda."}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="overflow-y-auto min-h-0 space-y-2">
+          {mine.map((r) => {
+            const label = FEEDBACK_LABELS[r.answer as FeedbackAnswer];
+            return (
+              <div key={`${r.announcement_id}-${r.user_id}`} className="rounded-lg border border-border/60 p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-sm font-medium">{names.data?.[r.user_id] ?? "Aluno"}</span>
+                  <span className="flex items-center gap-2">
+                    {label && <Badge variant={ANSWER_VARIANT[r.answer as FeedbackAnswer]} className="text-[10px]">{label}</Badge>}
+                    <span className="text-[11px] text-muted-foreground">{formatDatePtBR(r.created_at)}</span>
+                  </span>
+                </div>
+                {r.comment && <p className="text-sm text-muted-foreground whitespace-pre-line">{r.comment}</p>}
+              </div>
+            );
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
