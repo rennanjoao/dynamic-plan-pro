@@ -1,7 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { markTutorialSeen, matchTutorialRequest, TUTORIAL_VIDEOS, tutorialFromParam, wasTutorialSeen } from "@/lib/tutorialVideos";
+import {
+  isNewStudentForWelcome,
+  markTutorialSeen,
+  matchTutorialRequest,
+  TUTORIAL_VIDEOS,
+  tutorialFromParam,
+  wasTutorialSeen,
+  WELCOME_VIDEO_FROM_MS,
+  WELCOME_VIDEO_WINDOW_MS,
+} from "@/lib/tutorialVideos";
 import { normalizeSlides, sanitizeRoute } from "@/lib/whatsNew";
 
 describe("matchTutorialRequest", () => {
@@ -66,5 +75,35 @@ describe("vídeo de novidades do treino (RIR e cadência)", () => {
     const key = new URLSearchParams((cta?.route ?? "").split("?")[1]).get("tutorial");
     expect(tutorialFromParam(key)).toBe("novidadeTreino");
     expect(slides[2].cta?.route).toBe("/workout-plan");
+  });
+});
+
+describe("vídeo de boas-vindas só para aluno novo", () => {
+  const launch = WELCOME_VIDEO_FROM_MS;
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("o arquivo do vídeo existe no app e o antigo saiu", () => {
+    const rel = TUTORIAL_VIDEOS.completo.src.replace(/^\//, "");
+    expect(existsSync(resolve(process.cwd(), "public", rel))).toBe(true);
+    expect(existsSync(resolve(process.cwd(), "public/tutorial/completo.mp4"))).toBe(false);
+  });
+  it("ainda carregando (ou erro) → não abre", () => {
+    expect(isNewStudentForWelcome(undefined, launch + 1000)).toBe(false);
+  });
+  it("nunca abriu o protocolo → aluno novo", () => {
+    expect(isNewStudentForWelcome(null, launch + 1000)).toBe(true);
+  });
+  it("aluno ativo (abriu o protocolo antes do lançamento) → não recebe", () => {
+    expect(isNewStudentForWelcome(iso(launch - 1), launch + 1000)).toBe(false);
+    expect(isNewStudentForWelcome(iso(launch - 90 * 24 * 3600 * 1000), launch + 1000)).toBe(false);
+  });
+  it("abriu o protocolo depois do lançamento → novo (até a janela acabar)", () => {
+    expect(isNewStudentForWelcome(iso(launch), launch + 1000)).toBe(true);
+    expect(isNewStudentForWelcome(iso(launch + 60_000), launch + 120_000)).toBe(true);
+    expect(isNewStudentForWelcome(iso(launch + 60_000), launch + 60_000 + WELCOME_VIDEO_WINDOW_MS)).toBe(true);
+    expect(isNewStudentForWelcome(iso(launch + 60_000), launch + 60_000 + WELCOME_VIDEO_WINDOW_MS + 1)).toBe(false);
+  });
+  it("data inválida → não abre", () => {
+    expect(isNewStudentForWelcome("lixo", launch + 1000)).toBe(false);
   });
 });
