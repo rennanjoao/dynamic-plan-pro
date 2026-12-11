@@ -37,7 +37,7 @@ import WorkoutShareCard from "./WorkoutShareCard";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
 import { ExerciseFlagBadge, ExerciseFlagReminder } from "@/components/shared/ExerciseFlagBadge";
-import { flagAppliesToSet, normalizeExerciseFlag } from "@/lib/exerciseFlags";
+import { flagAppliesToSet } from "@/lib/exerciseFlags";
 import { groupInfoAt, groupLabel, nextAfterRest, nextAfterSet } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -678,8 +678,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
   const doneSets = rawSets.filter(s => s?.done);
   const todasFeitas = doneSets.length >= setsMax;
   // Sinalização do coach (ex.: última série até a falha): lembrete só na série em que vale.
-  const currentFlag = normalizeExerciseFlag(currentEx?.flag);
-  const flagReminderOn = !todasFeitas && flagAppliesToSet(currentFlag, nextSetIndex(rawSets), setsMax);
+  const flagReminderOn = !todasFeitas && flagAppliesToSet(currentEx, nextSetIndex(rawSets), setsMax);
 
   const prefillIdentityRef = useRef<string | null>(null);
   const prefillDoneRef = useRef(0);
@@ -1109,7 +1108,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
             {/* Inputs */}
             {!todasFeitas && (
               <div className="bg-neutral-900 rounded-3xl p-5 border border-white/5 space-y-4">
-              {flagReminderOn && currentFlag && <ExerciseFlagReminder flag={currentFlag} />}
+              {flagReminderOn && <ExerciseFlagReminder exercise={currentEx} />}
               <div className="flex gap-3">
                   <div className="flex-1 space-y-1">
                     <label className="text-xs uppercase font-black text-white/60 ml-1">Carga (kg)</label>

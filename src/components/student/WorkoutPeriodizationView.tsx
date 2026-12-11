@@ -38,8 +38,9 @@ interface Exercise {
   audioPath?: string;
   /** Bi-set: mesmo groupId nos exercícios vizinhos (lib/exerciseGroups). */
   groupId?: string;
-  /** Sinalização de esforço do coach (lib/exerciseFlags). */
+  /** Sinalização de esforço do coach na escala RIR e em quais séries vale (lib/exerciseFlags). */
   flag?: string;
+  flagScope?: string;
 }
 interface WorkoutDay {
   key: string;

@@ -1,5 +1,5 @@
 /**
- * Sinalização de esforço do coach no Modo Treino (ex.: "Última série até a falha").
+ * Sinalização de esforço do coach no Modo Treino, na escala RIR (RIR 2 verde, RIR 1 laranja, RIR 0 vermelho).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -63,7 +63,7 @@ async function lift(kg: number, nth: number) {
   await waitFor(() => expect(h.registerSet).toHaveBeenCalledTimes(nth));
 }
 
-describe("Modo Treino — sinalização de esforço do coach", () => {
+describe("Modo Treino — sinalização RIR do coach", () => {
   beforeEach(() => {
     cleanup(); localStorage.clear();
     h.registerSet.mockClear();
@@ -77,11 +77,14 @@ describe("Modo Treino — sinalização de esforço do coach", () => {
     expect(screen.queryByTestId("exercise-flag-reminder")).toBeNull();
   });
 
-  it("última série até a falha: selo com explicação desde o início, lembrete só na última série", async () => {
-    show({ flag: "failure_last" });
+  it("RIR 0: selo vermelho com o texto do coach desde o início, lembrete só na última série", async () => {
+    show({ flag: "rir0" });
     const badge = await screen.findByTestId("exercise-flag");
-    expect(badge).toHaveTextContent("Última série até a falha");
-    expect(badge).toHaveTextContent("Na última, continue até não conseguir fazer mais nenhuma repetição bem feita");
+    expect(badge).toHaveTextContent("RIR 0 · Falha muscular");
+    expect(badge).toHaveTextContent("Só na última série");
+    expect(badge).toHaveTextContent("Você vai até o limite máximo, onde o peso não sobe mais com boa técnica.");
+    expect(badge).toHaveTextContent("RIR é quantas repetições bem feitas ainda sobrariam no fim da série.");
+    expect(badge.querySelector(".text-red-400")).not.toBeNull();
     expect(screen.queryByTestId("exercise-flag-reminder")).toBeNull(); // 1ª série
 
     await lift(40, 1);
@@ -89,32 +92,50 @@ describe("Modo Treino — sinalização de esforço do coach", () => {
 
     await lift(40, 2);
     const reminder = await screen.findByTestId("exercise-flag-reminder"); // 3ª = última
-    expect(reminder).toHaveTextContent("Última série: vá até a falha");
-    expect(reminder).toHaveTextContent("Se a técnica piorar, pare");
+    expect(reminder).toHaveTextContent("Última série: RIR 0 · Falha muscular");
+    expect(reminder).toHaveTextContent("Vá até o limite máximo, onde o peso não sobe mais com boa técnica.");
     // com o lembrete na tela, o selo fica só com o nome (sem repetir a explicação)
-    expect(screen.getByTestId("exercise-flag")).not.toHaveTextContent("Na última, continue");
+    expect(screen.getByTestId("exercise-flag")).not.toHaveTextContent("Você vai até o limite máximo");
 
     await lift(40, 3);
     await waitFor(() => expect(screen.queryByTestId("exercise-flag-reminder")).toBeNull()); // terminou
   });
 
-  it("todas as séries até a falha: lembrete já na 1ª série", async () => {
-    show({ flag: "failure_all" });
-    expect(await screen.findByTestId("exercise-flag-reminder")).toHaveTextContent("Vá até a falha nesta série");
+  it("RIR 1 (laranja): lembrete já na 1ª série, em todas as séries", async () => {
+    show({ flag: "rir1" });
+    const reminder = await screen.findByTestId("exercise-flag-reminder");
+    expect(reminder).toHaveTextContent("RIR 1 · Quase no limite");
+    expect(reminder).not.toHaveTextContent("Última série");
+    expect(reminder).toHaveTextContent("só sairia mais 1 repetição limpa");
+    expect(reminder.className).toMatch(/orange/);
   });
 
-  it("pare antes da falha: lembrete em toda série, com o limite explicado", async () => {
-    show({ flag: "stop_before_failure" });
-    expect(await screen.findByTestId("exercise-flag-reminder")).toHaveTextContent("1 ou 2 repetições sobrando");
+  it("RIR 2 (verde): lembrete em toda série, com o texto do coach", async () => {
+    show({ flag: "rir2" });
+    const reminder = await screen.findByTestId("exercise-flag-reminder");
+    expect(reminder).toHaveTextContent("RIR 2 · Confortável-pesado");
+    expect(reminder).toHaveTextContent("ainda conseguiria fazer 2 repetições bem feitas");
+    expect(reminder.className).toMatch(/emerald/);
+  });
+
+  it("o coach pode trocar 'em quais séries vale': RIR 2 só na última, RIR 0 em todas", async () => {
+    show({ flag: "rir2", flagScope: "last" });
+    await screen.findByTestId("exercise-flag");
+    expect(screen.queryByTestId("exercise-flag-reminder")).toBeNull(); // 1ª série
+    cleanup();
+    show({ flag: "rir0", flagScope: "all" });
+    const reminder = await screen.findByTestId("exercise-flag-reminder");
+    expect(reminder).toHaveTextContent("RIR 0 · Falha muscular");
+    expect(reminder).not.toHaveTextContent("Última série");
   });
 
   it("uma série só: ela é a última", async () => {
-    show({ flag: "failure_last", sets: "1" });
+    show({ flag: "rir0", sets: "1" });
     expect(await screen.findByTestId("exercise-flag-reminder")).toHaveTextContent("Última série");
   });
 
-  it("valor desconhecido na sinalização é ignorado (nada na tela)", async () => {
-    show({ flag: "valor_do_futuro" });
+  it("valor desconhecido (ou das sinalizações antigas) é ignorado (nada na tela)", async () => {
+    show({ flag: "failure_last" });
     await screen.findByText("Leg Press");
     expect(screen.queryByTestId("exercise-flag")).toBeNull();
   });

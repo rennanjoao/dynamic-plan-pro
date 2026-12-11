@@ -24,7 +24,7 @@ import { MobilityTemplateBar } from "@/components/coach/MobilityTemplateBar";
 import WorkoutPeriodizationEditor from "../WorkoutPeriodizationEditor";
 import { WeeklyVolumeDashboard } from "./WeeklyVolumeDashboard";
 import { ProtocolPayload, makeEmptyExercise, isMobilityExercise, isLegacyMobilityExercise } from "@/lib/protocolSchema";
-import { normalizeExerciseFlag } from "@/lib/exerciseFlags";
+import { normalizeExerciseFlag, type ExerciseFlagScope } from "@/lib/exerciseFlags";
 import { applyDayExercisesChange, buildExercisesWithLibraryAdditions } from "@/lib/workoutExerciseOps";
 import { dropOntoForGroup, groupInfoAt, groupLabel, linkWithNext, newGroupId, unlinkGroup } from "@/lib/exerciseGroups";
 import { duplicateWorkoutDay, nextWorkoutKey } from "@/lib/workoutDayOps";
@@ -169,8 +169,12 @@ export function WorkoutModelsMenu({
   );
 }
 
-/** Sinalização válida do exercício (ou undefined). */
+/** Sinalização válida do exercício (ou undefined) e a escolha explícita de séries (ou undefined). */
 const flagOf = (ex: unknown) => normalizeExerciseFlag((ex as { flag?: unknown } | null)?.flag);
+const scopeOf = (ex: unknown): ExerciseFlagScope | undefined => {
+  const v = (ex as { flagScope?: unknown } | null)?.flagScope;
+  return v === "last" || v === "all" ? v : undefined;
+};
 
 export function WorkoutsTab({
   payload, setPayload, coachId, onOpenTemplateLibrary, variant = "protocol", hideModelsMenu = false, onOpenMacros, sessionLimitMin,
@@ -809,7 +813,8 @@ export function WorkoutsTab({
                     open={flagOpen === rowId}
                     onOpenChange={(v) => setFlagOpen(v ? rowId : null)}
                     flag={flagOf(ex)}
-                    onChange={(flag) => updEx(di, ei, { flag })}
+                    scope={scopeOf(ex)}
+                    onChange={(patch) => updEx(di, ei, patch)}
                   />
                   <div className="min-w-0 flex-1">
                     <ExercisePickerInput
@@ -848,7 +853,7 @@ export function WorkoutsTab({
                     canMoveUp={si > 0}
                     canMoveDown={si < strengthList.length - 1}
                     onAlternatives={() => setTimeout(() => setAltOpen(rowId), 0)}
-                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined, flag: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
+                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined, flag: undefined, flagScope: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
                     onMove={(dir) => swapStrength(di, strengthList, si, dir)}
                     onDelete={() => removeExerciseAt(di, ei)}
                     onLinkNext={canLinkNext ? () => linkNext(di, si) : undefined}
@@ -904,7 +909,7 @@ export function WorkoutsTab({
                     canMoveUp={si > 0}
                     canMoveDown={si < strengthList.length - 1}
                     onAlternatives={() => setTimeout(() => setAltOpen(rowId), 0)}
-                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined, flag: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
+                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined, flag: undefined, flagScope: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
                     onMove={(dir) => swapStrength(di, strengthList, si, dir)}
                     onDelete={() => removeExerciseAt(di, ei)}
                     onLinkNext={canLinkNext ? () => linkNext(di, si) : undefined}
@@ -916,7 +921,7 @@ export function WorkoutsTab({
 
                 {flagOf(ex) && (
                   <div className="col-span-3 md:col-start-2 md:col-span-6 justify-self-start">
-                    <ExerciseFlagPill flag={flagOf(ex)!} onOpen={() => setFlagOpen(rowId)} />
+                    <ExerciseFlagPill exercise={ex} onOpen={() => setFlagOpen(rowId)} />
                   </div>
                 )}
 

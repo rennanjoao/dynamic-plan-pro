@@ -1,19 +1,20 @@
 /**
- * Sinalização de esforço do exercício (ex.: "Última série até a falha"), como a aluna vê.
+ * Sinalização de esforço do exercício na escala RIR (RIR 2 verde, RIR 1 laranja, RIR 0 vermelho),
+ * como a aluna vê.
  *
- * - `ExerciseFlagBadge`: selo curto + uma frase simples. Nas telas claras (plano, periodização,
- *   prévia do coach) e no Modo Treino (variant="dark"). Sem sinalização, não renderiza nada.
+ * - `ExerciseFlagBadge`: selo colorido + em quais séries vale + uma explicação simples. Nas telas do
+ *   plano (periodização, prévia do coach) e no Modo Treino (variant="dark"). Sem sinalização, nada.
  * - `ExerciseFlagReminder`: lembrete maior, só no Modo Treino, na série em que a sinalização vale.
  *
+ * A cor nunca é a única pista: o nível está escrito ("RIR 0 · Falha muscular").
  * Textos e regras vêm de src/lib/exerciseFlags.ts (mesma fonte do editor do coach).
  */
-import { Flame, Hand } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { flagInfoOf, type ExerciseFlag } from "@/lib/exerciseFlags";
+import { EXERCISE_FLAG_SCOPE_LABEL, RIR_DEFINITION, flagInfoOf } from "@/lib/exerciseFlags";
+import { FLAG_TONE } from "./exerciseFlagTone";
 
 type Variant = "light" | "dark";
-
-const ICON: Record<"push" | "hold", typeof Flame> = { push: Flame, hold: Hand };
+type Flaggable = { flag?: unknown; flagScope?: unknown } | null | undefined;
 
 export function ExerciseFlagBadge({
   exercise,
@@ -21,57 +22,54 @@ export function ExerciseFlagBadge({
   compact = false,
   className,
 }: {
-  exercise: { flag?: unknown } | null | undefined;
+  exercise: Flaggable;
   variant?: Variant;
-  /** Só o selo, sem a frase de explicação (o lembrete da série já está na tela). */
+  /** Só o selo, sem a explicação (o lembrete da série já está na tela). */
   compact?: boolean;
   className?: string;
 }) {
   const info = flagInfoOf(exercise);
   if (!info) return null;
-  const Icon = ICON[info.tone];
+  const tone = FLAG_TONE[info.tone];
   const dark = variant === "dark";
-  const push = info.tone === "push";
   return (
-    <div className={cn("space-y-1", className)} data-testid="exercise-flag" data-flag={info.flag}>
-      <span
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold leading-none",
-          push
-            ? "border-primary/40 bg-primary/10 text-primary"
-            : dark
-              ? "border-white/25 bg-white/10 text-white"
-              : "border-border bg-muted/60 text-foreground",
-        )}
-      >
-        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        {info.label}
-      </span>
+    <div className={cn("space-y-1.5", className)} data-testid="exercise-flag" data-flag={info.flag} data-scope={info.scope}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold leading-none", tone.chip)}>
+          <span className={cn("h-2 w-2 shrink-0 rounded-full", tone.dot)} aria-hidden="true" />
+          {info.label}
+        </span>
+        <span className={cn("text-[11px] font-medium", dark ? "text-white/60" : "text-muted-foreground")}>
+          {EXERCISE_FLAG_SCOPE_LABEL[info.scope].student}
+        </span>
+      </div>
       {!compact && (
-        <p className={cn("text-xs leading-snug", dark ? "text-white/70" : "text-muted-foreground")}>{info.help}</p>
+        <p className={cn("text-xs leading-snug", dark ? "text-white/70" : "text-muted-foreground")}>
+          {info.detail} <span className="opacity-80">{RIR_DEFINITION}</span>
+        </p>
       )}
     </div>
   );
 }
 
 /** Lembrete grande, para a série em que a sinalização vale (Modo Treino, tema escuro). */
-export function ExerciseFlagReminder({ flag, className }: { flag: ExerciseFlag; className?: string }) {
-  const info = flagInfoOf({ flag });
+export function ExerciseFlagReminder({ exercise, className }: { exercise: Flaggable; className?: string }) {
+  const info = flagInfoOf(exercise);
   if (!info) return null;
-  const Icon = ICON[info.tone];
-  const push = info.tone === "push";
+  const tone = FLAG_TONE[info.tone];
   return (
     <div
       role="status"
       data-testid="exercise-flag-reminder"
-      className={cn(
-        "flex items-start gap-3 rounded-2xl border-2 px-4 py-3",
-        push ? "border-primary bg-primary/10" : "border-white/25 bg-white/5",
-        className,
-      )}
+      data-flag={info.flag}
+      className={cn("rounded-2xl border-2 px-4 py-3", tone.box, className)}
     >
-      <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", push ? "text-primary" : "text-white")} aria-hidden="true" />
-      <p className="text-sm font-bold leading-snug text-white">{info.reminder}</p>
+      <p className={cn("flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide", tone.title)}>
+        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", tone.dot)} aria-hidden="true" />
+        {info.scope === "last" ? `${EXERCISE_FLAG_SCOPE_LABEL.last.lead}: ` : ""}
+        {info.label}
+      </p>
+      <p className="mt-1 text-sm font-semibold leading-snug text-white">{info.reminder}</p>
     </div>
   );
 }

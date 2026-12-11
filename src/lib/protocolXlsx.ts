@@ -115,7 +115,7 @@ export function exportProtocolXlsx(payload: ProtocolPayload, studentName: string
       "Reps": e.reps,
       "Descanso": e.rest,
       // A sinalização de esforço (ex.: última série até a falha) vai junto das notas.
-      "Técnica/Notas": [flagInfoOf(e)?.label, e.notes].filter(Boolean).join(" — "),
+      "Técnica/Notas": [flagInfoOf(e)?.summaryLine, e.notes].filter(Boolean).join(" — "),
     }))
   );
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(workoutsData), "Treinos");

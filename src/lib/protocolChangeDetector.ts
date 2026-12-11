@@ -26,7 +26,7 @@ import {
   PHARMACEUTICAL_FORMS, SUPPLEMENT_KIND_LABEL, resolveSupplementKind, supplementTimingLabel, supplementUsageLine,
 } from "@/lib/supplementPurchase";
 import { slug } from "./slug";
-import { flagInfoOf, normalizeExerciseFlag } from "./exerciseFlags";
+import { flagInfoOf } from "./exerciseFlags";
 
 export type ChangeCategory = "treino" | "dieta" | "suplemento" | "diretriz" | "geral";
 export type ChangeImportance = "alta" | "media" | "baixa";
@@ -300,15 +300,18 @@ export function detectProtocolChanges(
           detail: detailParts.join(" · "),
         });
       }
-      if (s(normalizeExerciseFlag(eOld.flag)) !== s(normalizeExerciseFlag(eNew.flag))) {
-        const info = flagInfoOf(eNew);
+      const flagOld = flagInfoOf(eOld);
+      const flagNew = flagInfoOf(eNew);
+      if (s(flagOld?.flag) !== s(flagNew?.flag) || s(flagOld?.scope) !== s(flagNew?.scope)) {
         out.push({
           category: "treino",
           importance: "media",
-          label: info ? `Nova sinalização em ${nm}: ${info.label}` : `Sinalização removida de ${nm}`,
+          label: flagNew
+            ? `Nova sinalização em ${nm}: ${flagNew.summaryLine}`
+            : `Sinalização removida de ${nm}`,
           target_tab: "treino",
           target_anchor: anchorFor(nm),
-          detail: info ? info.help : null,
+          detail: flagNew ? flagNew.detail : null,
         });
       }
       if (s(eOld.notes) !== s(eNew.notes)) {

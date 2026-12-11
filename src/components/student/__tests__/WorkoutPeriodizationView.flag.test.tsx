@@ -1,5 +1,5 @@
 /**
- * Sinalização de esforço no plano com periodização: selo com explicação no cartão do exercício.
+ * Sinalização RIR no plano com periodização: selo colorido com explicação no cartão do exercício.
  */
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -11,7 +11,7 @@ const workouts = [{
   key: "A",
   focus: "Pernas",
   exercises: [
-    { name: "Leg Press", sets: "3", reps: "10", rest: "60s", flag: "failure_last" },
+    { name: "Leg Press", sets: "3", reps: "10", rest: "60s", flag: "rir0" },
     { name: "Cadeira extensora", sets: "3", reps: "12", rest: "60s" },
   ],
 }];
@@ -24,7 +24,8 @@ describe("WorkoutPeriodizationView — sinalização de esforço", () => {
     if (trigger && trigger.getAttribute("aria-expanded") === "false") fireEvent.click(trigger);
     const badges = screen.getAllByTestId("exercise-flag");
     expect(badges).toHaveLength(1);
-    expect(badges[0]).toHaveTextContent("Última série até a falha");
-    expect(badges[0]).toHaveTextContent("não conseguir fazer mais nenhuma repetição bem feita");
+    expect(badges[0]).toHaveTextContent("RIR 0 · Falha muscular");
+    expect(badges[0]).toHaveTextContent("Só na última série");
+    expect(badges[0]).toHaveTextContent("onde o peso não sobe mais com boa técnica");
   });
 });
