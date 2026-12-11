@@ -96,3 +96,137 @@ export function explainCadence(raw: unknown): { lines: string[]; secondsPerRep: 
   const complete = c.down !== null && c.up !== null;
   return { lines, secondsPerRep: complete && total > 0 ? Math.round(total * 10) / 10 : null };
 }
+
+// ───────────────────────────── Cadências padrão ─────────────────────────────
+//
+// As três cadências da periodização (Força, Moderada/Técnica, Metabólica) e a observação curta que
+// aparece embaixo da cadência para a aluna e para o coach. Fonte única: o construtor, as semanas da
+// periodização e as telas da aluna leem daqui. Para mudar um texto, mude só aqui.
+
+export type CadenceKind = "power" | "slow" | "fast";
+
+/** Observação curta embaixo da cadência. */
+export const CADENCE_NOTE: Record<CadenceKind, string> = {
+  power: "Subida explosiva, descida controlada",
+  slow: "Movimento mais lento",
+  fast: "Movimento mais rápido",
+};
+
+/** O que cada tipo de movimento significa, em linguagem simples (para qualquer cadência dessa família). */
+const CADENCE_MEANING: Record<CadenceKind, string> = {
+  power: "Você desce o peso com controle e sobe com firmeza e rapidez.",
+  slow: "O movimento é mais lento: o músculo fica mais tempo trabalhando em cada repetição. Capriche na técnica e não use impulso.",
+  fast: "O movimento é mais ágil e contínuo, sem pausas. A repetição é rápida, mas você nunca perde o controle da carga.",
+};
+
+export interface CadenceProfile {
+  key: "forca" | "tecnica" | "metabolica";
+  /** Os 4 números, sem separador. */
+  code: string;
+  /** Nome da semana/fase. */
+  name: string;
+  kind: CadenceKind;
+  note: string;
+  /** Por que funciona bem, em linguagem para qualquer aluna. */
+  why: string;
+}
+
+export const CADENCE_PROFILES: Record<CadenceProfile["key"], CadenceProfile> = {
+  forca: {
+    key: "forca",
+    code: "2010",
+    name: "Força",
+    kind: "power",
+    note: CADENCE_NOTE.power,
+    why: "Descer em 2 segundos, com controle, mantém o corpo firme e estável. A subida firme e rápida (1 segundo) evita gastar energia à toa antes da parte mais importante, e isso permite levantar cargas maiores.",
+  },
+  tecnica: {
+    key: "tecnica",
+    code: "3110",
+    name: "Moderada / Técnica",
+    kind: "slow",
+    note: CADENCE_NOTE.slow,
+    why: "Descer devagar (3 segundos) e parar 1 segundo lá embaixo, onde o músculo está mais esticado, tira a ajuda do \"efeito mola\", aquele impulso que o corpo dá na virada. Assim o músculo trabalha de verdade, os pontos fracos aparecem e a técnica precisa ser bem feita.",
+  },
+  metabolica: {
+    key: "metabolica",
+    code: "1010",
+    name: "Metabólica",
+    kind: "fast",
+    note: CADENCE_NOTE.fast,
+    why: "Ritmo contínuo e dinâmico, sem pausas: o músculo fica trabalhando o tempo todo. Isso enche o músculo de sangue (o famoso pump) e faz o cansaço do músculo se acumular rápido, mesmo com cargas mais leves.",
+  },
+};
+
+/** Na ordem em que aparecem nas opções e na periodização. */
+export const CADENCE_PROFILE_LIST: CadenceProfile[] = [CADENCE_PROFILES.forca, CADENCE_PROFILES.tecnica, CADENCE_PROFILES.metabolica];
+
+export interface CadenceInsight {
+  kind: CadenceKind;
+  note: string;
+  /** Explicação em linguagem simples (específica nas três padrão, geral nas demais). */
+  why: string;
+  /** Preenchido só quando a cadência é uma das três padrão. */
+  profile: CadenceProfile | null;
+}
+
+const phaseNumber = (v: string | null): number | null => (v === null ? 0 : v === "X" ? 1 : /^\d$/.test(v) ? Number(v) : null);
+
+/**
+ * Observação e explicação da cadência: as três padrão têm texto próprio; as outras são
+ * classificadas pelos números (subida rápida com descida controlada e sem pausa = "explosiva";
+ * repetição de até 2 s = "mais rápido"; de 5 s ou mais = "mais lento"). Entre uma coisa e outra, nada.
+ */
+export function cadenceInsight(raw: unknown): CadenceInsight | null {
+  const c = parseCadence(raw);
+  if (!c) return null;
+  const code = formatCadence(raw);
+  const profile = CADENCE_PROFILE_LIST.find((p) => p.code === code) ?? null;
+  if (profile) return { kind: profile.kind, note: profile.note, why: profile.why, profile };
+
+  const d = phaseNumber(c.down);
+  const b = phaseNumber(c.bottom);
+  const u = phaseNumber(c.up);
+  const t = phaseNumber(c.top);
+  if (d === null || b === null || u === null || t === null || c.down === null || c.up === null) return null; // intervalos ("1-2") e textos livres
+  const total = d + b + u + t;
+
+  let kind: CadenceKind | null = null;
+  if (u <= 1 && d >= 2 && b === 0 && t === 0) kind = "power";
+  else if (total <= 2) kind = "fast";
+  else if (total >= 5) kind = "slow";
+  return kind ? { kind, note: CADENCE_NOTE[kind], why: CADENCE_MEANING[kind], profile: null } : null;
+}
+
+/** Só a observação curta ("Movimento mais lento"), ou null. */
+export function cadenceNote(raw: unknown): string | null {
+  return cadenceInsight(raw)?.note ?? null;
+}
+
+// ───────────────────────────── "Como executar" resumido ─────────────────────────────
+
+/** Uma frase de como executar cada tipo de movimento (vai logo abaixo dos passos, no balão). */
+export const CADENCE_HOW: Record<CadenceKind, string> = {
+  power: "Suba com força e rapidez; desça sempre no controle.",
+  slow: "Sem pressa e sem impulso: o controle vem antes do peso.",
+  fast: "Ritmo contínuo, sem parar entre as repetições.",
+};
+
+/**
+ * Os passos da cadência numa frase só: "Desça em 2 s, suba em 1 s, sem pausas." /
+ * "Desça em 3 s, pare 1 s embaixo, suba em 1 s." Null quando não dá para ler a cadência.
+ */
+export function cadenceQuickSteps(raw: unknown): string | null {
+  const c = parseCadence(raw);
+  if (!c || c.down === null || c.up === null) return null;
+  const parts: string[] = [];
+  parts.push(c.down === "X" ? "desça rápido, no controle" : `desça em ${secs(c.down)}`);
+  const pauseBottom = c.bottom !== null && c.bottom !== "0";
+  const pauseTop = c.top !== null && c.top !== "0";
+  if (pauseBottom) parts.push(c.bottom === "X" ? "encoste embaixo" : `pare ${secs(c.bottom as string)} embaixo`);
+  parts.push(c.up === "X" ? "suba o mais rápido que conseguir" : `suba em ${secs(c.up)}`);
+  if (pauseTop) parts.push(c.top === "X" ? "encoste em cima" : `pare ${secs(c.top as string)} em cima`);
+  if (!pauseBottom && !pauseTop) parts.push("sem pausas");
+  const text = parts.join(", ");
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}

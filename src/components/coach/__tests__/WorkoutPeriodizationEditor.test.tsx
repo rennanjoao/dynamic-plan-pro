@@ -181,3 +181,34 @@ describe("WorkoutPeriodizationEditor — minimizada por padrão", () => {
     expect(screen.queryByText(/O aluno verá as 4 semanas/)).toBeNull();
   });
 });
+
+describe("WorkoutPeriodizationEditor — cadências padrão das semanas", () => {
+  beforeEach(() => localStorage.setItem("perio_collapsed", "false"));
+
+  it("a periodização nasce com Força 2010, Técnica 3110 e Metabólica 1010, e cada semana mostra a observação", () => {
+    render(<Harness onPayload={() => {}} />);
+    const w1 = weekCardByLabel("Semana 1 — Carga Máxima");
+    expect(w1.getByTestId("cadence-note")).toHaveTextContent("Subida explosiva, descida controlada");
+    expect(w1.getByTestId("week-cadence-0-2010")).toHaveAttribute("aria-pressed", "true");
+    expect(w1.getByTestId("week-cadence-0-3110")).toHaveAttribute("aria-pressed", "false");
+    const w4 = weekCardByLabel("Semana 4 — Estresse Metabólico");
+    expect(w4.getByTestId("cadence-note")).toHaveTextContent("Movimento mais rápido");
+    expect(w4.getByTestId("week-cadence-3-1010")).toHaveAttribute("aria-pressed", "true");
+    // semanas 2 e 3: Moderada / Técnica
+    expect(screen.getByTestId("week-cadence-1-3110")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("week-cadence-2-3110")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("tocar numa cadência padrão preenche a cadência da semana e troca a observação", async () => {
+    const user = userEvent.setup();
+    let latest: ProtocolPayload | null = null;
+    render(<Harness onPayload={(p) => (latest = p)} />);
+    const w1 = weekCardByLabel("Semana 1 — Carga Máxima");
+    await user.click(w1.getByTestId("week-cadence-0-3110"));
+    expect(latest!.periodization.weeks[0].cadence).toBe("3110");
+    expect(latest!.periodization.weeks[1].cadence).toBe("3110"); // as outras semanas não mudam
+    expect(latest!.periodization.weeks[3].cadence).toBe("1010");
+    expect(weekCardByLabel("Semana 1 — Carga Máxima").getByTestId("cadence-note")).toHaveTextContent("Movimento mais lento");
+    expect(screen.getByTestId("week-cadence-0-3110")).toHaveAttribute("aria-pressed", "true");
+  });
+});

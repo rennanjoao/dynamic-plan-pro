@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EXERCISE_FLAGS, EXERCISE_FLAG_SCOPES } from "@/lib/exerciseFlags";
+import { CADENCE_PROFILES } from "@/lib/cadence";
 
 export const SPLIT_OPTIONS = [
   { value: "AB", label: "AB" },
@@ -168,10 +169,10 @@ export const ExerciseOverrideSchema = z.object({
 export const PeriodizationSchema = z.object({
   enabled: z.boolean().default(false),
   weeks: z.array(WeekMetaSchema).length(4).default([
-    { label: "Semana 1 — Carga Máxima",             sets: "4 a 5 séries", reps: "5 a 8 reps",   rest: "2 min",      cadence: "2010" },
-    { label: "Semana 2 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: "2010" },
-    { label: "Semana 3 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: "2010" },
-    { label: "Semana 4 — Estresse Metabólico",     sets: "2 a 4 séries", reps: "15 a 20 reps", rest: "30s a 45s",  cadence: "1010" },
+    { label: "Semana 1 — Carga Máxima",             sets: "4 a 5 séries", reps: "5 a 8 reps",   rest: "2 min",      cadence: CADENCE_PROFILES.forca.code },
+    { label: "Semana 2 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: CADENCE_PROFILES.tecnica.code },
+    { label: "Semana 3 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s",  cadence: CADENCE_PROFILES.tecnica.code },
+    { label: "Semana 4 — Estresse Metabólico",     sets: "2 a 4 séries", reps: "15 a 20 reps", rest: "30s a 45s",  cadence: CADENCE_PROFILES.metabolica.code },
   ]),
   // Chave externa: índice da semana (0..3). A chave interna posicional é
   // mantida para compatibilidade, mas `exerciseId` é a fonte primária.

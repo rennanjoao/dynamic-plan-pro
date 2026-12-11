@@ -35,11 +35,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import WorkoutShareCard from "./WorkoutShareCard";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
-import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { CadenceInfoButton, CadenceValue } from "@/components/shared/CadenceInfo";
 import { ExerciseFlagBadge, ExerciseFlagReminder } from "@/components/shared/ExerciseFlagBadge";
 import { flagAppliesToSet } from "@/lib/exerciseFlags";
 import { groupInfoAt, groupLabel, nextAfterRest, nextAfterSet } from "@/lib/exerciseGroups";
-import { formatCadence } from "@/lib/cadence";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useWorkoutSession, isSessionStale } from "@/hooks/useWorkoutSession";
 import { useAdaptiveWeightStep } from "@/hooks/useAdaptiveWeightStep";
@@ -1010,7 +1009,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                   )}
                   {currentEx.cadence && (
                     <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-white/60" data-testid="workout-mode-cadence">
-                      Cadência <span className="text-primary tabular-nums">{formatCadence(currentEx.cadence)}</span>
+                      Cadência <CadenceValue value={currentEx.cadence} side="bottom" className="text-primary tabular-nums" />
                       <CadenceInfoButton value={currentEx.cadence} side="bottom" className="text-white/60" />
                     </p>
                   )}

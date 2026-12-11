@@ -6,10 +6,19 @@
  * descanso do Modo Treino, periodização). Os atalhos aparecem só quando o
  * campo recebe foco — a tela continua limpa.
  */
+import { CADENCE_PROFILE_LIST } from "@/lib/cadence";
+
 export type RxKey = "sets" | "reps" | "cadence" | "rest";
 export type RxPatch = Partial<Record<RxKey, string>>;
 
-export interface RxPreset { label: string; patch: RxPatch }
+export interface RxPreset {
+  label: string;
+  patch: RxPatch;
+  /** Nome da opção padrão (ex.: "Força"); só nas cadências padronizadas. */
+  name?: string;
+  /** Observação curta que a aluna vê embaixo (ex.: "Movimento mais lento"). */
+  hint?: string;
+}
 
 /** Séries × repetições (preenchem os dois campos de uma vez). */
 export const SETS_REPS_PRESETS: RxPreset[] = [
@@ -19,7 +28,12 @@ export const SETS_REPS_PRESETS: RxPreset[] = [
   { label: "3×8", patch: { sets: "3", reps: "8" } },
   { label: "3×10-12", patch: { sets: "3", reps: "10-12" } },
 ];
+/**
+ * Cadência: as três padrão da periodização (Força 2010, Moderada/Técnica 3110, Metabólica 1010), com a
+ * observação que a aluna vê embaixo, e depois os atalhos de sempre. Textos: src/lib/cadence.ts.
+ */
 export const CADENCE_PRESETS: RxPreset[] = [
+  ...CADENCE_PROFILE_LIST.map((p) => ({ label: p.code, patch: { cadence: p.code }, name: p.name, hint: p.note })),
   { label: "2120", patch: { cadence: "2120" } },
   { label: "2121", patch: { cadence: "2121" } },
   { label: "3131", patch: { cadence: "3131" } },

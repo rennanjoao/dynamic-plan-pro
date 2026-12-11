@@ -1,3 +1,5 @@
+import { CADENCE_PROFILES } from "@/lib/cadence";
+
 export interface WeekMeta {
   label: string;
   sets: string;
@@ -7,10 +9,10 @@ export interface WeekMeta {
 }
 
 export const DEFAULT_WEEKS: WeekMeta[] = [
-  { label: "Semana 1 — Carga Máxima",            sets: "4 a 5 séries", reps: "5 a 8 reps",   rest: "2 min",     cadence: "2010" },
-  { label: "Semana 2 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s", cadence: "2010" },
-  { label: "Semana 3 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s", cadence: "2010" },
-  { label: "Semana 4 — Estresse Metabólico",     sets: "2 a 4 séries", reps: "15 a 20 reps", rest: "30s a 45s", cadence: "1010" },
+  { label: "Semana 1 — Carga Máxima",            sets: "4 a 5 séries", reps: "5 a 8 reps",   rest: "2 min",     cadence: CADENCE_PROFILES.forca.code },
+  { label: "Semana 2 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s", cadence: CADENCE_PROFILES.tecnica.code },
+  { label: "Semana 3 — Qualidade Neuromuscular", sets: "3 a 4 séries", reps: "10 a 12 reps", rest: "60s a 90s", cadence: CADENCE_PROFILES.tecnica.code },
+  { label: "Semana 4 — Estresse Metabólico",     sets: "2 a 4 séries", reps: "15 a 20 reps", rest: "30s a 45s", cadence: CADENCE_PROFILES.metabolica.code },
 ];
 
 export function parseRepsMin(s?: string): number {

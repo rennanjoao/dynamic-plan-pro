@@ -749,7 +749,7 @@ export function WorkoutsTab({
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Exercício</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Séries</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Reps</span>
-                <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground cursor-help flex items-center gap-1" title="3010 = Excêntrico / Pausa / Concêntrico / Pausa">Cadência ⓘ</span>
+                <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground cursor-help flex items-center gap-1" title="Os 4 números: descer · parar embaixo · subir · parar em cima (0 = sem pausa). Ex.: 2010 = 2 s descendo, sem pausa embaixo, 1 s subindo, sem pausa em cima.">Cadência ⓘ</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Descanso</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Obs</span>
                 <span className="w-8"></span>
