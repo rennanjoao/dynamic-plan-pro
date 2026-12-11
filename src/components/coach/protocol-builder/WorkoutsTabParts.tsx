@@ -13,7 +13,7 @@
 import { RX_PRESETS, parseRxInput, type RxPatch } from "@/lib/rxPresets";
 import { useRef, useState } from "react";
 import {
-  Activity, ArrowDown, ArrowUp, ArrowUpDown, Copy, MoreHorizontal, Plus,
+  Activity, ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, Copy, Flame, MoreHorizontal, Plus,
   Repeat2, StretchHorizontal, Trash2,
   Link2, Unlink2,
 } from "lucide-react";
@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
@@ -33,6 +33,11 @@ import { CARB_LABEL, DAY_KEYS, normalizeCarb } from "@/lib/weekCycle";
 import { INVERT_LABEL, INVERT_OPTIONS, type InvertMode } from "@/lib/workoutInversion";
 import type { ProtocolPayload } from "@/lib/protocolSchema";
 import { DAY_LABEL, cardioFromLink, cardioLinkValue } from "@/lib/cardioLink";
+import {
+  EXERCISE_FLAGS, EXERCISE_FLAG_INFO, EXERCISE_FLAG_SCOPES, EXERCISE_FLAG_SCOPE_LABEL, RIR_DEFINITION,
+  effectiveFlagScope, flagInfoOf, type ExerciseFlag, type ExerciseFlagScope,
+} from "@/lib/exerciseFlags";
+import { FLAG_TONE } from "@/components/shared/exerciseFlagTone";
 
 /** Tipos de aeróbico do construtor (o aluno vê o nome como está aqui). */
 export const CARDIO_TYPES = ["AEJ", "LISS", "HIIT", "Caminhada", "Bicicleta", "Escada", "Elíptico", "Outro"] as const;
@@ -260,6 +265,8 @@ export function ExerciseMenu({
   onDelete,
   onLinkNext,
   onUnlink,
+  flag,
+  onFlag,
 }: {
   name: string;
   substitutesCount: number;
@@ -273,7 +280,11 @@ export function ExerciseMenu({
   onLinkNext?: () => void;
   /** Desfazer o bi-set deste exercício (ausente = não está em bi-set). */
   onUnlink?: () => void;
+  /** Sinalização de esforço atual e o pedido para escolher outra (ausente = o menu não oferece). */
+  flag?: ExerciseFlag;
+  onFlag?: () => void;
 }) {
+  // Itens que abrem uma janelinha: o foco não volta para o botão ⋯ (senão a janelinha fecha).
   const openingAlternatives = useRef(false);
   return (
     <DropdownMenu>
@@ -289,6 +300,12 @@ export function ExerciseMenu({
           <Repeat2 className="w-4 h-4 mr-2" /> Alternativas para a aluna
           {substitutesCount > 0 && <span className="ml-auto text-[11px] text-primary">{substitutesCount}</span>}
         </DropdownMenuItem>
+        {onFlag && (
+          <DropdownMenuItem onClick={() => { openingAlternatives.current = true; onFlag(); }} data-testid="exercise-flag-menu">
+            <Flame className="w-4 h-4 mr-2" /> Sinalização
+            {flag && <span className="ml-auto text-[11px] text-primary">ligada</span>}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={onToMobility}><StretchHorizontal className="w-4 h-4 mr-2" /> Mover para mobilidade</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onMove("up")} disabled={!canMoveUp}><ArrowUp className="w-4 h-4 mr-2" /> Subir</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onMove("down")} disabled={!canMoveDown}><ArrowDown className="w-4 h-4 mr-2" /> Descer</DropdownMenuItem>
@@ -309,6 +326,139 @@ export function ExerciseMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+// ── Sinalização de esforço do exercício (escala RIR) ─────────────────────────
+
+/**
+ * Janelinha para escolher a sinalização (um nível RIR por exercício) e em quais séries vale,
+ * embaixo do nome do exercício. Abre pelo menu ⋯ ou tocando no selo da linha.
+ * Escolher o nível aplica e fecha (o padrão de séries já é o seguro: RIR 0 só na última);
+ * mudar "Vale para" aplica na hora e mantém aberta. Controlada por quem a usa (open/onOpenChange).
+ * Precisa estar dentro de um elemento `relative`: ela se ancora na base dele.
+ */
+export function ExerciseFlagPicker({
+  open,
+  onOpenChange,
+  flag,
+  scope,
+  onChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  flag: ExerciseFlag | undefined;
+  /** Escolha explícita do coach (undefined = padrão do nível). */
+  scope: ExerciseFlagScope | undefined;
+  /**
+   * `flag` undefined = tirar a sinalização. Trocar de nível volta as séries ao padrão do novo nível
+   * (RIR 0 nunca herda "todas as séries" por engano); `flagScope` só vai quando o coach mexe nele.
+   */
+  onChange: (patch: { flag?: ExerciseFlag; flagScope?: ExerciseFlagScope }) => void;
+}) {
+  const shownScope = flag ? effectiveFlagScope(flag, scope) : undefined;
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-0" />
+      </PopoverAnchor>
+      <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] p-1.5" data-testid="exercise-flag-picker">
+        <p className="px-2 pb-1.5 pt-1 text-[11px] leading-snug text-muted-foreground">
+          {RIR_DEFINITION} A aluna vê um selo neste exercício.
+        </p>
+        <div role="radiogroup" aria-label="Sinalização do exercício" className="space-y-0.5">
+          <FlagOption
+            testId="exercise-flag-none"
+            selected={!flag}
+            onSelect={() => { onChange({ flag: undefined, flagScope: undefined }); onOpenChange(false); }}
+            title="Sem sinalização"
+          />
+          {EXERCISE_FLAGS.map((f) => (
+            <FlagOption
+              key={f}
+              testId={`exercise-flag-${f}`}
+              selected={f === flag}
+              onSelect={() => { onChange(f === flag ? { flag: f } : { flag: f, flagScope: undefined }); onOpenChange(false); }}
+              title={EXERCISE_FLAG_INFO[f].label}
+              hint={EXERCISE_FLAG_INFO[f].summary}
+              dotClass={FLAG_TONE[EXERCISE_FLAG_INFO[f].tone].dot}
+            />
+          ))}
+        </div>
+        {flag && shownScope && (
+          <div className="mt-1.5 border-t pt-1.5">
+            <p className="px-2 pb-1 text-[11px] text-muted-foreground">Vale para</p>
+            <div role="radiogroup" aria-label="Em quais séries vale" className="grid grid-cols-2 gap-1 px-1 pb-1">
+              {EXERCISE_FLAG_SCOPES.map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  role="radio"
+                  aria-checked={sc === shownScope}
+                  data-testid={`exercise-flag-scope-${sc}`}
+                  onClick={() => onChange({ flag, flagScope: sc })}
+                  className={cn(
+                    "rounded-md border px-2 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sc === shownScope ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent",
+                  )}
+                >
+                  {EXERCISE_FLAG_SCOPE_LABEL[sc].coach}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function FlagOption({
+  testId, selected, onSelect, title, hint, dotClass,
+}: { testId: string; selected: boolean; onSelect: () => void; title: string; hint?: string; dotClass?: string }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      data-testid={testId}
+      className={cn(
+        "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        selected && "bg-primary/10",
+      )}
+    >
+      <Check className={cn("mt-0.5 h-3.5 w-3.5 shrink-0 text-primary", !selected && "invisible")} aria-hidden="true" />
+      {dotClass && <span className={cn("mt-1 h-2.5 w-2.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />}
+      <span className="min-w-0">
+        <span className="block text-xs font-medium">{title}</span>
+        {hint && <span className="block text-[11px] leading-snug text-muted-foreground">{hint}</span>}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Selo da linha do exercício, só quando há sinalização (sem sinalização, a linha não ganha nada).
+ * Mostra o nível colorido e em quais séries vale; tocar abre a janelinha para trocar ou tirar.
+ */
+export function ExerciseFlagPill({ exercise, onOpen }: { exercise: { flag?: unknown; flagScope?: unknown }; onOpen: () => void }) {
+  const info = flagInfoOf(exercise);
+  if (!info) return null;
+  const tone = FLAG_TONE[info.tone];
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", tone.chip)}
+      aria-label={`Sinalização: ${info.summaryLine}. Tocar para mudar ou tirar`}
+      aria-haspopup="dialog"
+      data-testid="exercise-flag-pill"
+    >
+      <span className={cn("h-1.5 w-1.5 rounded-full", tone.dot)} aria-hidden="true" />
+      {info.badge} · {EXERCISE_FLAG_SCOPE_LABEL[info.scope].coach.toLowerCase()}
+      <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+    </button>
   );
 }
 

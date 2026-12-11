@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { ProtocolPayloadSchema, type ProtocolPayload } from "./protocolSchema";
+import { flagInfoOf } from "./exerciseFlags";
 import {
   PHARMACEUTICAL_FORMS, SUPPLEMENT_KIND_LABEL, resolveSupplementKind, supplementTimingLabel,
 } from "./supplementPurchase";
@@ -113,7 +114,8 @@ export function exportProtocolXlsx(payload: ProtocolPayload, studentName: string
       "Séries": e.sets,
       "Reps": e.reps,
       "Descanso": e.rest,
-      "Técnica/Notas": e.notes,
+      // A sinalização de esforço (ex.: última série até a falha) vai junto das notas.
+      "Técnica/Notas": [flagInfoOf(e)?.summaryLine, e.notes].filter(Boolean).join(" — "),
     }))
   );
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(workoutsData), "Treinos");

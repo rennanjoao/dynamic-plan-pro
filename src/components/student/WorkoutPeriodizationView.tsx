@@ -2,6 +2,7 @@ import { Fragment, useState, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { ExerciseFlagBadge } from "@/components/shared/ExerciseFlagBadge";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
 import { groupInfoAt, groupRests, type GroupInfo } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
@@ -37,6 +38,9 @@ interface Exercise {
   audioPath?: string;
   /** Bi-set: mesmo groupId nos exercícios vizinhos (lib/exerciseGroups). */
   groupId?: string;
+  /** Sinalização de esforço do coach na escala RIR e em quais séries vale (lib/exerciseFlags). */
+  flag?: string;
+  flagScope?: string;
 }
 interface WorkoutDay {
   key: string;
@@ -439,6 +443,7 @@ function ExerciseRow({
           </div>
         ))}
       </div>
+      {!editMode && <ExerciseFlagBadge exercise={exercise} className="mt-2" />}
       {exercise.notes && !editMode && (
         <p className="text-xs text-muted-foreground mt-2 italic bg-muted/30 p-2 rounded border-l-2 border-primary/50">
           {exercise.notes}
