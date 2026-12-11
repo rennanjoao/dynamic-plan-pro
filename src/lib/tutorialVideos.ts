@@ -5,7 +5,7 @@
  * - Depois, os vídeos ficam com o Agente Elite Prime: a aluna pede ("vídeo da dieta",
  *   "como usar o treino") e o chat mostra o botão do vídeo certo.
  */
-export type TutorialKey = "completo" | "abertura" | "dieta" | "ferramentas" | "treino" | "outros";
+export type TutorialKey = "completo" | "abertura" | "dieta" | "ferramentas" | "treino" | "novidadeTreino" | "outros";
 
 export interface TutorialVideo {
   key: TutorialKey;
@@ -20,10 +20,17 @@ export const TUTORIAL_VIDEOS: Record<TutorialKey, TutorialVideo> = {
   dieta: { key: "dieta", title: "Dieta", subtitle: "Carbo, cru/cozido e substituições", src: "/tutorial/dieta.mp4" },
   ferramentas: { key: "ferramentas", title: "Ferramentas da dieta", subtitle: "TACO, proteínas, FODMAP e S.O.S", src: "/tutorial/ferramentas.mp4" },
   treino: { key: "treino", title: "Treino", subtitle: "Periodização e modo treino", src: "/tutorial/treino.mp4" },
+  novidadeTreino: { key: "novidadeTreino", title: "Novidades do treino", subtitle: "RIR e cadência", src: "/tutorial/novidade-treino.mp4" },
   outros: { key: "outros", title: "Outros cards", subtitle: "Diretrizes, evolução, check-in e compras", src: "/tutorial/outros.mp4" },
 };
 
-export const SECTION_ORDER: TutorialKey[] = ["abertura", "dieta", "ferramentas", "treino", "outros"];
+export const SECTION_ORDER: TutorialKey[] = ["abertura", "dieta", "ferramentas", "treino", "novidadeTreino", "outros"];
+
+/** Aceita só uma chave de vídeo que existe (usado no link do aviso de novidades: ?tutorial=novidadeTreino). */
+export function tutorialFromParam(value: string | null | undefined): TutorialKey | null {
+  if (!value || !Object.prototype.hasOwnProperty.call(TUTORIAL_VIDEOS, value)) return null;
+  return value as TutorialKey;
+}
 
 function norm(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -37,6 +44,8 @@ const SECTION_WORDS: [TutorialKey, RegExp][] = [
   ["abertura", /\b(tela inicial|inicio|alerta|cards?|agente|whats)/],
 ];
 
+const NOVIDADE_TREINO_WORDS = /\b(rir|cadencia|novidades? (do|no|de|da) (seu )?treino)\b/;
+
 /**
  * A mensagem pede um vídeo/tutorial do app? Devolve os vídeos a mostrar
  * (da seção citada, ou todos), ou null quando não é um pedido de vídeo.
@@ -46,6 +55,8 @@ export function matchTutorialRequest(text: string): TutorialKey[] | null {
   const asksVideo = /\b(video|videos|tutorial|tutoriais|aula)\b/.test(t)
     || /\b(como (usar|uso|funciona|mexer)|me ensina|nao sei usar)\b.*\b(app|aplicativo|plataforma)\b/.test(t);
   if (!asksVideo) return null;
+  // "vídeo da cadência / do RIR / das novidades do treino" é mais específico que "treino": mostra só esse.
+  if (NOVIDADE_TREINO_WORDS.test(t)) return ["novidadeTreino"];
   const found = SECTION_WORDS.filter(([, re]) => re.test(t)).map(([k]) => k);
   if (found.length) return found;
   return ["completo", ...SECTION_ORDER];

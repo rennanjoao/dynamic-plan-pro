@@ -14,4 +14,14 @@ describe("TutorialVideoDialog", () => {
     render(<TutorialVideoDialog video="treino" onClose={() => {}} />);
     expect(screen.getByRole("radio", { name: "1,5x" })).toHaveAttribute("aria-checked", "true");
   });
+
+  it("abre o vídeo de novidades do treino com som e controles, e mostra o subtítulo no lugar do texto de boas-vindas", () => {
+    render(<TutorialVideoDialog video="novidadeTreino" onClose={() => {}} />);
+    const video = screen.getByTestId("tutorial-video") as HTMLVideoElement;
+    expect(video.getAttribute("src")).toBe("/tutorial/novidade-treino.mp4");
+    expect(video.controls).toBe(true);
+    expect(video.muted).toBe(false);
+    expect(screen.getByText("Novidades do treino")).toBeInTheDocument();
+    expect(screen.getByText("RIR e cadência")).toBeInTheDocument();
+  });
 });
