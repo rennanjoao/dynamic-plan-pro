@@ -31,7 +31,8 @@ describe("leitura do que o coach digita", () => {
   });
   it("atalhos pedidos", () => {
     expect(RX_PRESETS.sets.map((p) => p.label)).toEqual(["4×8", "4×10-12", "4×15-17", "3×8", "3×10-12"]);
-    expect(RX_PRESETS.cadence.map((p) => p.label)).toEqual(["2120", "2121", "3131"]);
+    // as três padrão da periodização na frente (Força, Moderada/Técnica, Metabólica) e os atalhos de sempre
+    expect(RX_PRESETS.cadence.map((p) => p.label)).toEqual(["2010", "3110", "1010", "2120", "2121", "3131"]);
     expect(RX_PRESETS.rest.map((p) => p.label)).toEqual(["60s", "50s", "35s"]);
   });
 });

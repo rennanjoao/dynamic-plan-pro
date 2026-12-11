@@ -523,6 +523,7 @@ export function RxInput({
         <div
           className={cn(
             "absolute top-full z-30 mt-1 flex w-max max-w-[260px] flex-wrap gap-1 rounded-md border border-border bg-popover p-1.5 shadow-lg animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none",
+            presets.some((p) => p.hint) && "min-w-[230px]",
             // Campos da direita abrem a lista para a esquerda (no celular não sai da tela).
             field === "cadence" || field === "rest" ? "right-0" : "left-0",
           )}
@@ -530,7 +531,27 @@ export function RxInput({
           aria-label={`Atalhos de ${RX_LABEL[field].toLowerCase()}`}
           data-testid={`rx-presets-${field}`}
         >
-          {presets.map((p) => (
+          {/* Opções padronizadas (cadência): nome + observação que a aluna vai ver embaixo. */}
+          {presets.filter((p) => p.hint).map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              role="option"
+              aria-selected={value.trim() === p.patch[field]}
+              tabIndex={-1}
+              onMouseDown={(e) => { e.preventDefault(); apply(p.patch); setFocused(false); }}
+              className="w-full rounded-md px-2 py-1 text-left hover:bg-accent"
+              data-testid={`rx-preset-${field}-${p.label}`}
+            >
+              <span className="flex items-baseline gap-1.5">
+                <span className="text-sm font-semibold tabular-nums tracking-wider">{p.label}</span>
+                <span className="text-xs text-foreground/85">{p.name}</span>
+              </span>
+              <span className="block text-[11px] leading-tight text-muted-foreground">{p.hint}</span>
+            </button>
+          ))}
+          {presets.some((p) => p.hint) && presets.some((p) => !p.hint) && <div className="my-0.5 w-full border-t border-border/50" aria-hidden="true" />}
+          {presets.filter((p) => !p.hint).map((p) => (
             <button
               key={p.label}
               type="button"

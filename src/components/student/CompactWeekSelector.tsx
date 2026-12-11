@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { CadenceInfoButton, CadenceNote } from "@/components/shared/CadenceInfo";
 import { formatCadence } from "@/lib/cadence";
 import type { WeekMeta } from "@/lib/periodizationDefaults";
 
@@ -92,6 +92,7 @@ export function CompactWeekSelector({
                 </div>
               ))}
             </div>
+            <CadenceNote value={currentWeek?.cadence} withCode className="px-1 pt-1.5 text-center text-white/50" />
           </motion.div>
         )}
       </AnimatePresence>

@@ -25,6 +25,8 @@ import WorkoutPeriodizationEditor from "../WorkoutPeriodizationEditor";
 import { WeeklyVolumeDashboard } from "./WeeklyVolumeDashboard";
 import { ProtocolPayload, makeEmptyExercise, isMobilityExercise, isLegacyMobilityExercise } from "@/lib/protocolSchema";
 import { normalizeExerciseFlag, type ExerciseFlagScope } from "@/lib/exerciseFlags";
+import { cadenceNote } from "@/lib/cadence";
+import { CadenceNote } from "@/components/shared/CadenceInfo";
 import { applyDayExercisesChange, buildExercisesWithLibraryAdditions } from "@/lib/workoutExerciseOps";
 import { dropOntoForGroup, groupInfoAt, groupLabel, linkWithNext, newGroupId, unlinkGroup } from "@/lib/exerciseGroups";
 import { duplicateWorkoutDay, nextWorkoutKey } from "@/lib/workoutDayOps";
@@ -749,7 +751,7 @@ export function WorkoutsTab({
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Exercício</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Séries</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Reps</span>
-                <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground cursor-help flex items-center gap-1" title="3010 = Excêntrico / Pausa / Concêntrico / Pausa">Cadência ⓘ</span>
+                <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground cursor-help flex items-center gap-1" title="Os 4 números: descer · parar embaixo · subir · parar em cima (0 = sem pausa). Ex.: 2010 = 2 s descendo, sem pausa embaixo, 1 s subindo, sem pausa em cima.">Cadência ⓘ</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Descanso</span>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">Obs</span>
                 <span className="w-8"></span>
@@ -918,6 +920,13 @@ export function WorkoutsTab({
                     onFlag={() => setTimeout(() => setFlagOpen(rowId), 0)}
                   />
                 </div>
+
+                {(() => {
+                  const cad = rxView(day, ex, ei, "cadence").value;
+                  return cadenceNote(cad) ? (
+                    <CadenceNote value={cad} withCode className="col-span-3 md:col-start-2 md:col-span-6 -mt-0.5" />
+                  ) : null;
+                })()}
 
                 {flagOf(ex) && (
                   <div className="col-span-3 md:col-start-2 md:col-span-6 justify-self-start">

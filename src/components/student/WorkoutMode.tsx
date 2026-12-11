@@ -35,7 +35,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import WorkoutShareCard from "./WorkoutShareCard";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
-import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { CadenceInfoButton, CadenceNote } from "@/components/shared/CadenceInfo";
 import { ExerciseFlagBadge, ExerciseFlagReminder } from "@/components/shared/ExerciseFlagBadge";
 import { flagAppliesToSet } from "@/lib/exerciseFlags";
 import { groupInfoAt, groupLabel, nextAfterRest, nextAfterSet } from "@/lib/exerciseGroups";
@@ -1014,6 +1014,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                       <CadenceInfoButton value={currentEx.cadence} side="bottom" className="text-white/60" />
                     </p>
                   )}
+                  {currentEx.cadence && <CadenceNote value={currentEx.cadence} className="mt-0.5 text-white/60" />}
                   <ExerciseFlagBadge exercise={currentEx} variant="dark" compact={flagReminderOn} className="mt-2" />
                   {currentEx.swappedFrom && (
                     <p className="text-xs text-amber-400 mt-1">Substituindo: {currentEx.swappedFrom}</p>

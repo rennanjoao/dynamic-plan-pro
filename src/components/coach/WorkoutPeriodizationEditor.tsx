@@ -4,6 +4,8 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { CadenceNote } from "@/components/shared/CadenceInfo";
+import { CADENCE_PROFILE_LIST, formatCadence } from "@/lib/cadence";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -408,8 +410,33 @@ export default function WorkoutPeriodizationEditor({ payload, setPayload, coachI
                       {errorByWeek[i]?.[f] && (
                         <p className="text-[10px] text-destructive mt-0.5">{errorByWeek[i][f]}</p>
                       )}
+                      {f === "cadence" && <CadenceNote value={w.cadence} className="mt-1" />}
                     </div>
                   ))}
+                </div>
+
+                {/* Cadências padrão: um toque preenche a cadência da semana. */}
+                <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Cadência padrão da semana ${i + 1}`} data-testid={`week-cadence-presets-${i}`}>
+                  <span className="text-[10px] uppercase text-muted-foreground mr-0.5">Padrão</span>
+                  {CADENCE_PROFILE_LIST.map((cp) => {
+                    const active = formatCadence(w.cadence) === cp.code;
+                    return (
+                      <button
+                        key={cp.key}
+                        type="button"
+                        aria-pressed={active}
+                        title={cp.note}
+                        onClick={() => updateWeek(i, "cadence", cp.code)}
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[11px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active ? "border-primary bg-primary/10 text-primary" : "border-border/70 text-foreground/85 hover:border-primary/60 hover:text-primary",
+                        )}
+                        data-testid={`week-cadence-${i}-${cp.code}`}
+                      >
+                        {cp.code} {cp.name.split(" / ").pop()}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Botão de Toggle das Substituições */}

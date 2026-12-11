@@ -15,7 +15,7 @@ import { ExerciseNameButton } from "@/components/shared/ExerciseNameButton";
 import ProtocolQuestionButton from "@/components/student/ProtocolQuestionButton";
 import WorkoutPeriodizationView from "@/components/student/WorkoutPeriodizationView";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
-import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { CadenceInfoButton, CadenceNote } from "@/components/shared/CadenceInfo";
 import { ExerciseFlagBadge } from "@/components/shared/ExerciseFlagBadge";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
 import { groupInfoAt, groupRests } from "@/lib/exerciseGroups";
@@ -467,6 +467,7 @@ export default function WorkoutPlan() {
                             <p className="font-semibold text-sm">{vRest || "-"}</p>
                           </div>
                         </div>
+                        {vCadence && <CadenceNote value={vCadence} withCode className="-mt-1 mb-2 text-center" />}
                       </>
                     );
                   })()}

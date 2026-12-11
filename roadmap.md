@@ -21,3 +21,4 @@
 - [x] Per-week load history: each set stores `periodization_week`, each set prefills from the same set of the last session in that week, and a progression drawer lists current exercises with removed ones kept in red.- [x] Detalhes do aluno: aba Engajamento, configuração dentro do histórico de check-ins, histórico de alterações dentro do protocolo
 
 - [x] Add per-exercise RIR flags (RIR 2 green, RIR 1 orange, RIR 0 red) with a choice of last set or all sets: coach picks from the exercise ⋯ menu or the row badge, student sees a colored badge with a plain explanation and a Workout Mode reminder on the applicable set; no SQL (fields inside the protocol payload).
+- [x] Standardize cadence: Força 2010 / Moderada-Técnica 3110 / Metabólica 1010 as the periodization defaults and as named coach shortcuts (with or without periodization), a short note under the cadence for coach and student, and a detailed plain-language ⓘ explanation; no SQL.
