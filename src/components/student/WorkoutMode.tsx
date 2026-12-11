@@ -1009,12 +1009,12 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                     </p>
                   )}
                   {currentEx.cadence && (
-                    <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-white/60" data-testid="workout-mode-cadence">
+                    <p className="mt-1 inline-flex flex-wrap items-center gap-x-1.5 gap-y-0 text-[11px] font-bold uppercase tracking-[0.2em] text-white/60" data-testid="workout-mode-cadence">
                       Cadência <span className="text-primary tabular-nums">{formatCadence(currentEx.cadence)}</span>
                       <CadenceInfoButton value={currentEx.cadence} side="bottom" className="text-white/60" />
+                      <CadenceNote value={currentEx.cadence} className="ml-1 text-[11px] font-medium normal-case tracking-normal text-white/50" />
                     </p>
                   )}
-                  {currentEx.cadence && <CadenceNote value={currentEx.cadence} className="mt-0.5 text-white/60" />}
                   <ExerciseFlagBadge exercise={currentEx} variant="dark" compact={flagReminderOn} className="mt-2" />
                   {currentEx.swappedFrom && (
                     <p className="text-xs text-amber-400 mt-1">Substituindo: {currentEx.swappedFrom}</p>

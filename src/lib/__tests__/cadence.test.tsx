@@ -131,12 +131,12 @@ describe("cadências padrão e observação curta", () => {
     expect(CADENCE_PRESETS[1].patch).toEqual({ cadence: "3110" });
   });
 
-  it("CadenceNote: mostra a observação, com o número quando pedido; nada sem observação", () => {
+  it("CadenceNote: mostra só a observação (o número já está no quadro); nada sem observação", () => {
     const { rerender } = render(<CadenceNote value="3110" />);
     expect(screen.getByTestId("cadence-note")).toHaveTextContent("Movimento mais lento");
     expect(screen.getByTestId("cadence-note")).not.toHaveTextContent("3110");
-    rerender(<CadenceNote value="3-1-1-0" withCode />);
-    expect(screen.getByTestId("cadence-note")).toHaveTextContent("3110 · Movimento mais lento");
+    rerender(<CadenceNote value="3-1-1-0" />); // qualquer jeito de digitar
+    expect(screen.getByTestId("cadence-note")).toHaveTextContent("Movimento mais lento");
     rerender(<CadenceNote value="2020" />);
     expect(screen.queryByTestId("cadence-note")).toBeNull();
     rerender(<CadenceNote value="" />);

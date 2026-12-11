@@ -15,16 +15,16 @@ function Line({ text }: { text: string }) {
 }
 
 /**
- * Observação curta embaixo da cadência: "Subida explosiva, descida controlada", "Movimento mais lento"
- * ou "Movimento mais rápido". Sem observação para aquela cadência, não mostra nada.
- * `withCode` antepõe o valor ("2010 · …") para quando a observação fica longe do número.
+ * Observação curta dentro do quadro da cadência, embaixo do número: "Subida explosiva, descida
+ * controlada", "Movimento mais lento" ou "Movimento mais rápido". Sem observação para aquela
+ * cadência, não mostra nada.
  */
-export function CadenceNote({ value, withCode = false, className }: { value: string | null | undefined; withCode?: boolean; className?: string }) {
+export function CadenceNote({ value, className }: { value: string | null | undefined; className?: string }) {
   const insight = cadenceInsight(value);
   if (!insight) return null;
   return (
-    <p className={cn("text-[11px] leading-tight text-muted-foreground", className)} data-testid="cadence-note" data-kind={insight.kind}>
-      {withCode && <span className="tabular-nums tracking-wider text-foreground/80">{formatCadence(value)} · </span>}
+    // leading-tight por último: o tailwind-merge descarta o "leading" quando o chamador troca o tamanho do texto.
+    <p className={cn("text-[11px] text-muted-foreground", className, "leading-tight")} data-testid="cadence-note" data-kind={insight.kind}>
       {insight.note}
     </p>
   );

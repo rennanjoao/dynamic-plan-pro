@@ -458,6 +458,7 @@ export default function WorkoutPlan() {
                                 Cadência <CadenceInfoButton value={vCadence} />
                               </p>
                               <p className="font-semibold text-sm tabular-nums tracking-wider">{formatCadence(vCadence)}</p>
+                              <CadenceNote value={vCadence} className="mt-0.5 text-[10px] normal-case" />
                             </div>
                           )}
                           <div className="bg-muted/50 p-2 rounded text-center">
@@ -467,7 +468,6 @@ export default function WorkoutPlan() {
                             <p className="font-semibold text-sm">{vRest || "-"}</p>
                           </div>
                         </div>
-                        {vCadence && <CadenceNote value={vCadence} withCode className="-mt-1 mb-2 text-center" />}
                       </>
                     );
                   })()}

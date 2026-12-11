@@ -38,6 +38,7 @@ import {
   effectiveFlagScope, flagInfoOf, type ExerciseFlag, type ExerciseFlagScope,
 } from "@/lib/exerciseFlags";
 import { FLAG_TONE } from "@/components/shared/exerciseFlagTone";
+import { cadenceNote } from "@/lib/cadence";
 
 /** Tipos de aeróbico do construtor (o aluno vê o nome como está aqui). */
 export const CARDIO_TYPES = ["AEJ", "LISS", "HIIT", "Caminhada", "Bicicleta", "Escada", "Elíptico", "Outro"] as const;
@@ -513,7 +514,9 @@ export function RxInput({
             ? "Exceção deste exercício (vale nas semanas da periodização). Apague para voltar ao valor da semana."
             : weekHint
               ? `Vazio: segue a periodização (semanas 1 → 4: ${weekHint}). Digite para valer só neste exercício.`
-              : undefined
+              : field === "cadence"
+                ? cadenceNote(value) ?? undefined // a aluna vê esta observação dentro do quadro da cadência
+                : undefined
         }
         className={cn("h-8 text-base md:text-sm", (exception || mixed) && "border-primary/70 bg-primary/5")}
         data-testid={`rx-${field}`}

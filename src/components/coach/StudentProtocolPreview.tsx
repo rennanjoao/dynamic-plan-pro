@@ -158,7 +158,7 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                                 <div className="bg-muted/50 p-2 rounded text-center mt-2">
                                   <p className="text-[10px] text-muted-foreground uppercase flex items-center justify-center gap-1">Cadência <CadenceInfoButton value={ex.cadence} /></p>
                                   <p className="font-semibold text-sm tabular-nums tracking-wider">{formatCadence(ex.cadence)}</p>
-                                  <CadenceNote value={ex.cadence} className="mt-0.5" />
+                                  <CadenceNote value={ex.cadence} className="mt-0.5 text-[10px]" />
                                 </div>
                               )}
                               <ExerciseFlagBadge exercise={ex} className="mt-2" />

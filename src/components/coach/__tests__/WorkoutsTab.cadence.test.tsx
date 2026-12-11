@@ -1,6 +1,6 @@
 /**
  * Construtor — cadência padronizada: opções Força 2010 / Moderada-Técnica 3110 / Metabólica 1010 ao focar
- * no campo, e a observação curta embaixo da linha (com ou sem periodização).
+ * no campo (com ou sem periodização); a observação curta fica nas opções e no balão do campo, sem poluir a linha.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
@@ -59,7 +59,7 @@ describe("construtor — cadência padronizada (sem periodização)", () => {
     for (const old of ["2120", "2121", "3131"]) expect(within(list).getByText(old)).toBeInTheDocument();
   });
 
-  it("escolher uma opção padrão grava a cadência e a linha mostra a observação embaixo", async () => {
+  it("escolher uma opção padrão grava a cadência só neste exercício", async () => {
     const setPayload = setup([ex("a1", "Leg Press"), ex("a2", "Cadeira extensora")]);
     await userEvent.click(screen.getAllByTestId("rx-cadence")[0]);
     await userEvent.click(await screen.findByTestId("rx-preset-cadence-3110"));
@@ -68,13 +68,15 @@ describe("construtor — cadência padronizada (sem periodização)", () => {
     expect(exs[1].cadence).toBe(""); // o outro exercício não muda
   });
 
-  it("com cadência que tem observação, a linha mostra o número e a observação; sem cadência ou sem observação, nada", () => {
+  it("a linha do exercício fica limpa (a observação não ocupa espaço); aparece nas opções e no balão do campo", () => {
     setup([ex("a1", "Leg Press", { cadence: "2010" }), ex("a2", "Extensora", { cadence: "1010" }), ex("a3", "Stiff", { cadence: "2020" }), ex("a4", "Mesa", {})]);
-    const notes = screen.getAllByTestId("cadence-note");
-    expect(notes.map((n) => n.textContent)).toEqual([
-      "2010 · Subida explosiva, descida controlada",
-      "1010 · Movimento mais rápido",
-    ]);
+    expect(screen.queryAllByTestId("cadence-note")).toHaveLength(0);
+    const fields = screen.getAllByTestId("rx-cadence") as HTMLInputElement[];
+    const title = (i: number) => fields[i].getAttribute("title");
+    expect(title(0)).toBe("Subida explosiva, descida controlada");
+    expect(title(1)).toBe("Movimento mais rápido");
+    expect(title(2)).toBeNull(); // 2020: ritmo médio, sem observação
+    expect(title(3)).toBeNull(); // sem cadência
   });
 });
 

@@ -257,7 +257,7 @@ export default function WorkoutPeriodizationView({
                     {k === "cadence" ? formatCadence(currentWeek[k]) : currentWeek[k]}
                   </p>
                 )}
-                {k === "cadence" && !editMode && <CadenceNote value={currentWeek.cadence} className="mt-0.5" />}
+                {k === "cadence" && !editMode && <CadenceNote value={currentWeek.cadence} className="mt-0.5 text-[10px]" />}
               </div>
             ))}
           </div>
@@ -441,10 +441,10 @@ function ExerciseRow({
                   : k === "rest" && group && group.pos < group.size - 1 ? betweenRest ?? "sem" : (exercise as any)[k]) || "-"}
               </p>
             )}
+            {k === "cadence" && !editMode && <CadenceNote value={exercise.cadence} className="mt-0.5 text-[10px]" />}
           </div>
         ))}
       </div>
-      {!editMode && <CadenceNote value={exercise.cadence} withCode className="mt-1.5 text-center" />}
       {!editMode && <ExerciseFlagBadge exercise={exercise} className="mt-2" />}
       {exercise.notes && !editMode && (
         <p className="text-xs text-muted-foreground mt-2 italic bg-muted/30 p-2 rounded border-l-2 border-primary/50">

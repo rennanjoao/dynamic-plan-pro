@@ -89,10 +89,10 @@ export function CompactWeekSelector({
                   <p className={`text-[11px] font-bold text-white mt-1 ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
                     {(k === "cadence" ? formatCadence(currentWeek?.cadence) : currentWeek?.[k]) || "—"}
                   </p>
+                  {k === "cadence" && <CadenceNote value={currentWeek?.cadence} className="mt-0.5 text-[10px] text-white/50" />}
                 </div>
               ))}
             </div>
-            <CadenceNote value={currentWeek?.cadence} withCode className="px-1 pt-1.5 text-center text-white/50" />
           </motion.div>
         )}
       </AnimatePresence>
