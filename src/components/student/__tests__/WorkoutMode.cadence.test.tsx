@@ -1,5 +1,6 @@
 /**
- * Cadência no Modo Treino: valor, observação curta embaixo e bolinha ⓘ explicativa.
+ * Cadência no Modo Treino: o número é tocável (e a bolinha ⓘ também) e abre um balão com "como executar"
+ * resumido; a observação NÃO fica escrita na tela, para o bloco do exercício não crescer.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -71,29 +72,40 @@ describe("Modo Treino — cadência com observação", () => {
   });
 
   it.each([
-    ["2010", "Subida explosiva, descida controlada"],
-    ["3110", "Movimento mais lento"],
-    ["1010", "Movimento mais rápido"],
-  ])("cadência %s mostra a observação '%s' embaixo", async (cadence, note) => {
+    ["2010", "Subida explosiva, descida controlada", "Desça em 2 s, suba em 1 s, sem pausas."],
+    ["3110", "Movimento mais lento", "Desça em 3 s, pare 1 s embaixo, suba em 1 s."],
+    ["1010", "Movimento mais rápido", "Desça em 1 s, suba em 1 s, sem pausas."],
+  ])("cadência %s: nada escrito embaixo; tocar no número mostra '%s' e como executar", async (cadence, note, steps) => {
     show({ cadence });
     expect(await screen.findByTestId("workout-mode-cadence")).toHaveTextContent(cadence);
-    expect(screen.getByTestId("cadence-note")).toHaveTextContent(note);
+    // a tela não ganha linha nenhuma: observação só dentro do balão
+    expect(screen.queryByTestId("cadence-note")).toBeNull();
+    expect(screen.getByTestId("workout-mode-cadence")).not.toHaveTextContent(note);
+    await userEvent.setup().click(screen.getByTestId("cadence-value"));
+    expect(await screen.findByTestId("cadence-explanation-note")).toHaveTextContent(note);
+    expect(screen.getByTestId("cadence-howto")).toHaveTextContent(steps);
   });
 
-  it("sem cadência, nada aparece; cadência sem observação mostra só o valor", async () => {
+  it("sem cadência, nada aparece; cadência sem tipo reconhecido abre só os passos", async () => {
     show();
     await screen.findByText("Leg Press");
     expect(screen.queryByTestId("workout-mode-cadence")).toBeNull();
-    expect(screen.queryByTestId("cadence-note")).toBeNull();
+    expect(screen.queryByTestId("cadence-value")).toBeNull();
     cleanup();
     show({ cadence: "2020" });
     expect(await screen.findByTestId("workout-mode-cadence")).toHaveTextContent("2020");
     expect(screen.queryByTestId("cadence-note")).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("cadence-value"));
+    expect(await screen.findByTestId("cadence-howto")).toHaveTextContent("Desça em 2 s, suba em 2 s, sem pausas.");
+    expect(screen.queryByTestId("cadence-explanation-note")).toBeNull();
   });
 
-  it("a bolinha explica o ritmo com 'por que funciona bem'", async () => {
+  it("a bolinha abre o mesmo balão; 'por que funciona bem' fica em 'Ver explicação completa'", async () => {
     show({ cadence: "3110" });
     await userEvent.setup().click(await screen.findByTestId("cadence-info"));
+    expect(await screen.findByTestId("cadence-howto")).toBeInTheDocument();
+    expect(screen.queryByTestId("cadence-explanation-why")).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("cadence-more"));
     expect(await screen.findByTestId("cadence-explanation-why")).toHaveTextContent("efeito mola");
   });
 });

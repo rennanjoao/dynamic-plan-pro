@@ -7,6 +7,7 @@ import {
   CADENCE_PROFILE_LIST,
   cadenceInsight,
   cadenceNote,
+  cadenceQuickSteps,
   explainCadence,
   formatCadence,
   parseCadence,
@@ -14,7 +15,7 @@ import {
 import { DEFAULT_WEEKS } from "@/lib/periodizationDefaults";
 import { PeriodizationSchema } from "@/lib/protocolSchema";
 import { CADENCE_PRESETS } from "@/lib/rxPresets";
-import { CadenceInfoButton, CadenceNote } from "@/components/shared/CadenceInfo";
+import { CadenceInfoButton, CadenceNote, CadenceValue } from "@/components/shared/CadenceInfo";
 
 describe("cadência para o aluno", () => {
   it("mostra curto (2120) em qualquer jeito que o coach digitar", () => {
@@ -51,16 +52,25 @@ describe("cadência para o aluno", () => {
     expect(explainCadence("1 seg")).toBeNull();
   });
 
-  it("a bolinha ⓘ abre a explicação daquele valor", async () => {
+  it("a bolinha ⓘ abre a explicação daquele valor (resumo primeiro; detalhe atrás de 'Ver explicação completa')", async () => {
     render(<CadenceInfoButton value="2-1-2-0" />);
     await userEvent.click(screen.getByTestId("cadence-info"));
     const box = await screen.findByTestId("cadence-explanation");
     expect(box).toHaveTextContent("Cadência2120");
-    expect(box).toHaveTextContent("2 s descendo o peso");
-    expect(box).toHaveTextContent("1 s parado com o peso embaixo");
-    expect(box).toHaveTextContent("2 s subindo o peso");
-    expect(box).toHaveTextContent("sem pausa em cima");
-    expect(box).toHaveTextContent("cerca de 5 s");
+    expect(screen.getByTestId("cadence-howto")).toHaveTextContent("Como executar");
+    expect(screen.getByTestId("cadence-howto")).toHaveTextContent("Desça em 2 s, pare 1 s embaixo, suba em 2 s.");
+    // o detalhe só aparece depois do toque
+    expect(screen.queryByTestId("cadence-details")).toBeNull();
+    await userEvent.click(screen.getByTestId("cadence-more"));
+    const details = await screen.findByTestId("cadence-details");
+    expect(details).toHaveTextContent("2 s descendo o peso");
+    expect(details).toHaveTextContent("1 s parado com o peso embaixo");
+    expect(details).toHaveTextContent("2 s subindo o peso");
+    expect(details).toHaveTextContent("sem pausa em cima");
+    expect(details).toHaveTextContent("cerca de 5 s");
+    // e some de novo
+    await userEvent.click(screen.getByTestId("cadence-more"));
+    expect(screen.queryByTestId("cadence-details")).toBeNull();
   });
 
   it("valor que não dá para ler: explicação geral com exemplo", async () => {
@@ -143,11 +153,20 @@ describe("cadências padrão e observação curta", () => {
     expect(screen.queryByTestId("cadence-note")).toBeNull();
   });
 
-  it("a bolinha ⓘ de uma cadência padrão explica tudo: ordem dos números, segundos, por que funciona e como contar", async () => {
+  it("a bolinha ⓘ de uma cadência padrão: resumo curto + explicação completa (ordem, segundos, por que funciona, como contar)", async () => {
     render(<CadenceInfoButton value="3110" />);
     await userEvent.click(screen.getByTestId("cadence-info"));
     const box = await screen.findByTestId("cadence-explanation");
     expect(screen.getByTestId("cadence-explanation-note")).toHaveTextContent("Moderada / Técnica · Movimento mais lento");
+    // abre pequeno: só o resumo
+    expect(screen.getByTestId("cadence-howto")).toHaveTextContent("Desça em 3 s, pare 1 s embaixo, suba em 1 s.");
+    expect(screen.getByTestId("cadence-howto")).toHaveTextContent("Sem pressa e sem impulso");
+    expect(screen.queryByTestId("cadence-explanation-why")).toBeNull();
+    expect(screen.queryByText(/conte os segundos/)).toBeNull();
+    expect(screen.getByTestId("cadence-more")).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(screen.getByTestId("cadence-more"));
+    expect(screen.getByTestId("cadence-more")).toHaveAttribute("aria-expanded", "true");
     expect(box).toHaveTextContent("descer · parar embaixo · subir · parar em cima");
     expect(box).toHaveTextContent("O zero quer dizer sem pausa");
     expect(box).toHaveTextContent("3 s descendo o peso");
@@ -163,7 +182,48 @@ describe("cadências padrão e observação curta", () => {
     render(<CadenceInfoButton value="2120" />);
     await userEvent.click(screen.getByTestId("cadence-info"));
     expect(await screen.findByTestId("cadence-explanation-note")).toHaveTextContent("Movimento mais lento");
+    await userEvent.click(screen.getByTestId("cadence-more"));
     expect(screen.getByTestId("cadence-explanation-why")).toHaveTextContent("Como é esse ritmo");
     expect(screen.getByTestId("cadence-explanation-why")).not.toHaveTextContent("Por que funciona bem");
+  });
+
+  it("cadência sem tipo reconhecido (2020): só os passos, sem observação nem dica de tipo", async () => {
+    render(<CadenceInfoButton value="2020" />);
+    await userEvent.click(screen.getByTestId("cadence-info"));
+    expect(await screen.findByTestId("cadence-howto")).toHaveTextContent("Desça em 2 s, suba em 2 s, sem pausas.");
+    expect(screen.queryByTestId("cadence-explanation-note")).toBeNull();
+  });
+});
+
+describe("como executar resumido", () => {
+  it("frase curta a partir dos números", () => {
+    expect(cadenceQuickSteps("2010")).toBe("Desça em 2 s, suba em 1 s, sem pausas.");
+    expect(cadenceQuickSteps("3-1-1-0")).toBe("Desça em 3 s, pare 1 s embaixo, suba em 1 s.");
+    expect(cadenceQuickSteps("1/0/1/0")).toBe("Desça em 1 s, suba em 1 s, sem pausas.");
+    expect(cadenceQuickSteps("2121")).toBe("Desça em 2 s, pare 1 s embaixo, suba em 2 s, pare 1 s em cima.");
+  });
+
+  it("valor ilegível: sem frase", () => {
+    expect(cadenceQuickSteps("1 seg")).toBeNull();
+    expect(cadenceQuickSteps("")).toBeNull();
+    expect(cadenceQuickSteps(null)).toBeNull();
+  });
+});
+
+describe("CadenceValue — o número da cadência vira toque (sem mudar o tamanho do quadro)", () => {
+  it("mostra o número curto, sem nenhuma observação junto, e abre o mesmo balão da bolinha", async () => {
+    const { container } = render(<p data-testid="box"><CadenceValue value="2-0-1-0" /></p>);
+    const btn = screen.getByTestId("cadence-value");
+    expect(btn).toHaveTextContent("2010");
+    expect(screen.getByTestId("box")).toHaveTextContent(/^2010$/);
+    expect(container.querySelector('[data-testid="cadence-note"]')).toBeNull();
+    await userEvent.click(btn);
+    expect(await screen.findByTestId("cadence-howto")).toHaveTextContent("Desça em 2 s, suba em 1 s, sem pausas.");
+    expect(screen.getByTestId("cadence-explanation-note")).toHaveTextContent("Força · Subida explosiva, descida controlada");
+  });
+
+  it("sem cadência: não desenha nada", () => {
+    const { container } = render(<CadenceValue value="" />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

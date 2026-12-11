@@ -1,11 +1,10 @@
 import { Fragment, useState, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
-import { CadenceInfoButton, CadenceNote } from "@/components/shared/CadenceInfo";
+import { CadenceInfoButton, CadenceValue } from "@/components/shared/CadenceInfo";
 import { ExerciseFlagBadge } from "@/components/shared/ExerciseFlagBadge";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
 import { groupInfoAt, groupRests, type GroupInfo } from "@/lib/exerciseGroups";
-import { formatCadence } from "@/lib/cadence";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -254,10 +253,9 @@ export default function WorkoutPeriodizationView({
                   />
                 ) : (
                   <p className={`font-semibold text-sm text-foreground ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
-                    {k === "cadence" ? formatCadence(currentWeek[k]) : currentWeek[k]}
+                    {k === "cadence" ? <CadenceValue value={currentWeek[k]} /> : currentWeek[k]}
                   </p>
                 )}
-                {k === "cadence" && !editMode && <CadenceNote value={currentWeek.cadence} className="mt-0.5 text-[10px]" />}
               </div>
             ))}
           </div>
@@ -436,12 +434,11 @@ function ExerciseRow({
               />
             ) : (
               <p className={`font-semibold text-sm ${k === "cadence" ? "tabular-nums tracking-wider" : ""}`}>
-                {(k === "cadence"
-                  ? formatCadence(exercise.cadence)
-                  : k === "rest" && group && group.pos < group.size - 1 ? betweenRest ?? "sem" : (exercise as any)[k]) || "-"}
+                {k === "cadence"
+                  ? (exercise.cadence ? <CadenceValue value={exercise.cadence} /> : "-")
+                  : (k === "rest" && group && group.pos < group.size - 1 ? betweenRest ?? "sem" : (exercise as any)[k]) || "-"}
               </p>
             )}
-            {k === "cadence" && !editMode && <CadenceNote value={exercise.cadence} className="mt-0.5 text-[10px]" />}
           </div>
         ))}
       </div>

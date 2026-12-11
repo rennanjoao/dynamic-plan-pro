@@ -202,3 +202,31 @@ export function cadenceInsight(raw: unknown): CadenceInsight | null {
 export function cadenceNote(raw: unknown): string | null {
   return cadenceInsight(raw)?.note ?? null;
 }
+
+// ───────────────────────────── "Como executar" resumido ─────────────────────────────
+
+/** Uma frase de como executar cada tipo de movimento (vai logo abaixo dos passos, no balão). */
+export const CADENCE_HOW: Record<CadenceKind, string> = {
+  power: "Suba com força e rapidez; desça sempre no controle.",
+  slow: "Sem pressa e sem impulso: o controle vem antes do peso.",
+  fast: "Ritmo contínuo, sem parar entre as repetições.",
+};
+
+/**
+ * Os passos da cadência numa frase só: "Desça em 2 s, suba em 1 s, sem pausas." /
+ * "Desça em 3 s, pare 1 s embaixo, suba em 1 s." Null quando não dá para ler a cadência.
+ */
+export function cadenceQuickSteps(raw: unknown): string | null {
+  const c = parseCadence(raw);
+  if (!c || c.down === null || c.up === null) return null;
+  const parts: string[] = [];
+  parts.push(c.down === "X" ? "desça rápido, no controle" : `desça em ${secs(c.down)}`);
+  const pauseBottom = c.bottom !== null && c.bottom !== "0";
+  const pauseTop = c.top !== null && c.top !== "0";
+  if (pauseBottom) parts.push(c.bottom === "X" ? "encoste embaixo" : `pare ${secs(c.bottom as string)} embaixo`);
+  parts.push(c.up === "X" ? "suba o mais rápido que conseguir" : `suba em ${secs(c.up)}`);
+  if (pauseTop) parts.push(c.top === "X" ? "encoste em cima" : `pare ${secs(c.top as string)} em cima`);
+  if (!pauseBottom && !pauseTop) parts.push("sem pausas");
+  const text = parts.join(", ");
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}

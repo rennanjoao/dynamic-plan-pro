@@ -15,11 +15,10 @@ import { ExerciseNameButton } from "@/components/shared/ExerciseNameButton";
 import ProtocolQuestionButton from "@/components/student/ProtocolQuestionButton";
 import WorkoutPeriodizationView from "@/components/student/WorkoutPeriodizationView";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
-import { CadenceInfoButton, CadenceNote } from "@/components/shared/CadenceInfo";
+import { CadenceInfoButton, CadenceValue } from "@/components/shared/CadenceInfo";
 import { ExerciseFlagBadge } from "@/components/shared/ExerciseFlagBadge";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
 import { groupInfoAt, groupRests } from "@/lib/exerciseGroups";
-import { formatCadence } from "@/lib/cadence";
 import WorkoutMode from "@/components/student/WorkoutMode";
 import WorkoutHistory from "@/components/student/WorkoutHistory";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -457,8 +456,7 @@ export default function WorkoutPlan() {
                               <p className="text-[11px] text-muted-foreground uppercase flex items-center justify-center gap-1">
                                 Cadência <CadenceInfoButton value={vCadence} />
                               </p>
-                              <p className="font-semibold text-sm tabular-nums tracking-wider">{formatCadence(vCadence)}</p>
-                              <CadenceNote value={vCadence} className="mt-0.5 text-[10px] normal-case" />
+                              <p className="font-semibold text-sm tabular-nums tracking-wider"><CadenceValue value={vCadence} /></p>
                             </div>
                           )}
                           <div className="bg-muted/50 p-2 rounded text-center">
