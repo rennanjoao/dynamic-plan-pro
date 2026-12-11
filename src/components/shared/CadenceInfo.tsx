@@ -39,7 +39,9 @@ function CadenceBalloon({ raw, side }: { raw: string; side: "top" | "bottom" }) 
   const insight = cadenceInsight(raw);
   const steps = cadenceQuickSteps(raw);
   return (
-    <PopoverContent side={side} className="w-[270px] max-w-[calc(100vw-2rem)] max-h-[min(80vh,540px)] overflow-y-auto p-3 space-y-2" data-testid="cadence-explanation">
+    // A altura máxima respeita o espaço que sobra na tela (variável do Radix): em celular baixo, a explicação completa
+    // rola dentro do balão em vez de sair por cima da tela.
+    <PopoverContent side={side} collisionPadding={8} className="w-[270px] max-w-[calc(100vw-2rem)] max-h-[min(80vh,540px,var(--radix-popover-content-available-height))] overflow-y-auto p-3 space-y-2" data-testid="cadence-explanation">
       <p className="text-xs font-bold text-foreground">
         Cadência{raw && <span className="ml-1 text-primary tabular-nums tracking-wider">{code}</span>}
       </p>

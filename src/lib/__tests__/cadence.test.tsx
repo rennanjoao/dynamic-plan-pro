@@ -73,6 +73,14 @@ describe("cadência para o aluno", () => {
     expect(screen.queryByTestId("cadence-details")).toBeNull();
   });
 
+  it("o balão respeita o espaço que sobra na tela (em celular baixo a explicação completa rola dentro dele)", async () => {
+    render(<CadenceInfoButton value="3110" />);
+    await userEvent.click(screen.getByTestId("cadence-info"));
+    const box = await screen.findByTestId("cadence-explanation");
+    expect(box.className).toContain("var(--radix-popover-content-available-height)");
+    expect(box.className).toContain("overflow-y-auto");
+  });
+
   it("valor que não dá para ler: explicação geral com exemplo", async () => {
     render(<CadenceInfoButton value="1 seg" />);
     await userEvent.click(screen.getByTestId("cadence-info"));
