@@ -6,6 +6,8 @@
 //  - Título padrão ("Opção 1") não é repetido ao lado do selo "Op 1".
 //  - Refeição fechada vira uma linha: nome · horário · alimentos da Opção 1.
 
+import { hiddenKindsForOption } from "@/lib/mealOptions";
+
 type Kind = "carb" | "protein" | "fat";
 const KINDS: Kind[] = ["carb", "protein", "fat"];
 
@@ -59,9 +61,10 @@ export function mealFoodsPreview(meal: any): string[] {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const all: any[] = Array.isArray(meal?.options) ? meal.options : [];
   const hidden: string[] = Array.isArray(meal?.hiddenKinds) ? meal.hiddenKinds : [];
+  const directedAway = hiddenKindsForOption(meal, 0);
   const out: string[] = [];
   for (const kind of KINDS) {
-    if (hidden.includes(kind)) continue;
+    if (hidden.includes(kind) || directedAway.includes(kind)) continue;
     const first = all.find((o) => o?.kind === kind);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: any[] = Array.isArray(first?.items) ? first.items : [];

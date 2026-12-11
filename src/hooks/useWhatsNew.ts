@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
 import type { Announcement } from "@/lib/whatsNew";
+import type { FeedbackAnswer } from "@/lib/announcementFollowUp";
 
 /** Avisos pendentes do usuário logado (a função já filtra tudo no banco). */
 export async function fetchPendingAnnouncements(): Promise<Announcement[]> {
@@ -35,6 +36,38 @@ export async function markAnnouncementsSeen(ids: string[]): Promise<void> {
   } catch (e) {
     console.warn("[whatsNew] falha ao marcar como visto:", e);
   }
+}
+
+/** Id do aluno logado (ou null). Nunca lança: o recurso é opcional. */
+export async function getStudentUserId(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.user.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Grava a resposta "facilitou / ficou igual / dificultou". INSERT ... ON CONFLICT DO NOTHING:
+ * uma resposta por aluno e aviso (reenviar não duplica) e só exige a policy de INSERT.
+ * Lança em caso de erro para a tela poder avisar e deixar o aluno tentar de novo.
+ */
+export async function submitAnnouncementFeedback(
+  announcementId: string,
+  answer: FeedbackAnswer,
+  comment: string | null,
+): Promise<void> {
+  const uid = await getStudentUserId();
+  if (!uid) throw new Error("Sessão não encontrada.");
+  const text = comment?.trim() ? comment.trim().slice(0, 500) : null;
+  const { error } = await sb
+    .from("announcement_feedback")
+    .upsert(
+      { announcement_id: announcementId, user_id: uid, answer, comment: text },
+      { onConflict: "announcement_id,user_id", ignoreDuplicates: true },
+    );
+  if (error) throw error;
 }
 
 /** Histórico: tudo que já foi publicado para alunos (RLS já filtra rascunhos). */

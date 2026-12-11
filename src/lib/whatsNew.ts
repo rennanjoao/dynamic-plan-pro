@@ -59,11 +59,23 @@ export interface WhatsNewCta {
   route: string;
 }
 
+/** Vídeo curto, legendado e sem fala, que mostra "o que mudou e onde mudou". */
+export interface WhatsNewMedia {
+  type: "video";
+  /** Caminho interno do arquivo (ex.: /tutorial/novidade-dieta.mp4). */
+  src: string;
+  /** Imagem mostrada enquanto o vídeo carrega (opcional). */
+  poster?: string | null;
+  /** Texto alternativo para leitor de tela (o vídeo não tem fala). */
+  alt?: string | null;
+}
+
 export interface WhatsNewSlide {
   icon: string;
   title: string;
   body: string;
   cta?: WhatsNewCta | null;
+  media?: WhatsNewMedia | null;
 }
 
 export interface Announcement {
@@ -77,6 +89,8 @@ export interface Announcement {
   expires_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Na 2ª entrada depois de ver o aviso, pergunta se a novidade facilitou ou dificultou. */
+  ask_feedback?: boolean | null;
 }
 
 export function resolveIcon(key: string | undefined | null): LucideIcon {
@@ -99,6 +113,31 @@ export function sanitizeRoute(route: string | null | undefined): string | null {
     if (r.charCodeAt(i) < 32) return null;
   }
   return r;
+}
+
+const VIDEO_EXT = /\.(mp4|webm)$/i;
+const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+
+/**
+ * Arquivo de mídia do próprio app: caminho interno ("/pasta/arquivo.mp4"), só letras, números, ponto,
+ * hífen, sublinhado e barra, sem "..", e com extensão de vídeo/imagem conhecida. Qualquer outra coisa
+ * (http:, data:, javascript:, outro domínio) vira null e o slide aparece sem mídia.
+ */
+export function sanitizeMediaPath(path: string | null | undefined, kind: "video" | "image"): string | null {
+  const r = sanitizeRoute(path);
+  if (!r || r.length > 200) return null;
+  if (!/^\/[A-Za-z0-9._\-/]+$/.test(r) || r.includes("..") || r.endsWith("/")) return null;
+  return (kind === "video" ? VIDEO_EXT : IMAGE_EXT).test(r) ? r : null;
+}
+
+function normalizeMedia(raw: unknown): WhatsNewMedia | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as Record<string, unknown>;
+  const src = sanitizeMediaPath(typeof m.src === "string" ? m.src : null, "video");
+  if (!src) return null;
+  const poster = sanitizeMediaPath(typeof m.poster === "string" ? m.poster : null, "image");
+  const alt = asNonEmptyString(m.alt, 200);
+  return { type: "video", src, poster, alt };
 }
 
 function asNonEmptyString(v: unknown, max: number): string | null {
@@ -133,6 +172,7 @@ export function normalizeSlides(raw: unknown): WhatsNewSlide[] {
       title,
       body,
       cta,
+      media: normalizeMedia(s.media),
     });
   }
   return out;
@@ -168,7 +208,7 @@ export function slugify(input: string): string {
 export interface AnnouncementFormInput {
   title: string;
   slug: string;
-  slides: { title: string; body: string; ctaLabel: string; ctaRoute: string }[];
+  slides: { title: string; body: string; ctaLabel: string; ctaRoute: string; mediaSrc?: string; mediaPoster?: string }[];
 }
 
 /** Valida o formulário do Admin; devolve a mensagem do primeiro erro ou null. */
@@ -190,6 +230,12 @@ export function validateAnnouncementForm(f: AnnouncementFormInput): string | nul
     if (hasLabel !== hasRoute) return `Slide ${n}: preencha o texto E a rota do botão (ou deixe os dois vazios).`;
     if (hasRoute && !sanitizeRoute(s.ctaRoute)) {
       return `Slide ${n}: a rota do botão deve começar com "/" (ex.: /workout-plan).`;
+    }
+    if (s.mediaSrc?.trim() && !sanitizeMediaPath(s.mediaSrc, "video")) {
+      return `Slide ${n}: o vídeo deve ser um arquivo do app, como /tutorial/novidade.mp4 (mp4 ou webm).`;
+    }
+    if (s.mediaPoster?.trim() && !sanitizeMediaPath(s.mediaPoster, "image")) {
+      return `Slide ${n}: a imagem de capa deve ser um arquivo do app, como /tutorial/novidade.jpg.`;
     }
   }
   return null;

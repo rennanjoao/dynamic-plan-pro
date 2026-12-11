@@ -21,6 +21,7 @@ import {
   filledOptionsByKind, fruitKeyOf, getItemSwaps, mealOptionCount, mealOptionLabel, pickOption,
   roundGramsForStudent, swapWeightText,
 } from "@/lib/foodSwaps";
+import { hiddenKindsForOption, normalizeKind } from "@/lib/mealOptions";
 import { useDietChoices } from "@/hooks/useDietChoices";
 import MealOptionPicker from "@/components/student/MealOptionPicker";
 import FoodSwapRow, { type FoodView } from "@/components/student/FoodSwapRow";
@@ -198,12 +199,17 @@ function calculateRealTotals(
         : 1;
 
     const opts: any[] = Array.isArray(meal.options) ? meal.options : [];
-    const pick = picks?.[mealPos] ?? 0;
+    // A mesma opção que o card mostra (o card limita a escolha ao número de opções da refeição).
+    const pick = Math.min(Math.max(0, picks?.[mealPos] ?? 0), mealOptionCount(meal) - 1);
+    const directedAway = hiddenKindsForOption(meal, pick);
     const byKind: Record<string, any[]> = {};
     opts.forEach((o) => { (byKind[o?.kind || "other"] ||= []).push(o); });
     const filledByKind = filledOptionsByKind(meal);
 
     Object.entries(byKind).forEach(([kind, list]) => {
+      // Grupo que o coach direcionou para outras opções (ex.: gordura só na Opção 2) não aparece
+      // nem soma quando o aluno está na opção em que ele não vale.
+      if (directedAway.includes(normalizeKind(kind))) return;
       // Soma UMA opção por grupo: a que o aluno escolheu hoje (padrão: a Opção 1). Grupo sem a opção
       // escolhida repete a Opção 1 dele. É a mesma opção que a tela mostra (só conta as preenchidas).
       const opt = pickOption(filledByKind[kind] ?? [], pick) ?? list[0];
@@ -530,7 +536,6 @@ function MealCard({
 
   const allOptions: any[] = Array.isArray(meal.options) ? meal.options : [];
   const hiddenKinds: string[] = Array.isArray(meal.hiddenKinds) ? meal.hiddenKinds : [];
-  const isHidden = (k: string) => hiddenKinds.includes(k);
   const mealName = meal.name || `Refeição ${index + 1}`;
   const linkedSupps = (supplements || []).filter(
     (s: any) => s?.mealRef && s.mealRef === mealName,
@@ -551,6 +556,10 @@ function MealCard({
     [meal, optionCount],
   );
   const sectionProps = { optIdx: selectedOption, mealIndex: index, swapFor, onSwap };
+  // Grupos que o coach tirou da refeição inteira ("remover") ou só desta opção (ex.: gordura só na
+  // Opção 2): quem escolhe a Opção 1 não vê a gordura, quem escolhe a Opção 2 vê.
+  const directedAway = hiddenKindsForOption(meal, selectedOption);
+  const isHidden = (k: string) => hiddenKinds.includes(k) || directedAway.includes(k);
 
   // Se a refeição individual não participa do ciclo de carbo, força "base"
   const effectiveMode: CarbMode = meal.carbCycle === false ? "base" : mode;
@@ -646,7 +655,9 @@ function MealCard({
           {!isHidden("fat") && (
             <MacroSection kind="fat" opts={fatOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} {...sectionProps} />
           )}
-          <MacroSection kind="veg" opts={vegOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} {...sectionProps} />
+          {!directedAway.includes("veg") && (
+            <MacroSection kind="veg" opts={vegOpts} mode={effectiveMode} isCooked={isCooked} highPct={highPct} lowPct={lowPct} mealName={mealName} {...sectionProps} />
+          )}
 
           {linkedSupps.length > 0 && (
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5 space-y-1">

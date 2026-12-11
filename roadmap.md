@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Let the coach direct which food groups (for example fat) appear in each meal option; the student's card and macro totals follow the chosen option.
+- [x] Show a "what changed" notice with a short silent captioned video, then ask on the student's 2nd entry whether the update made things easier or harder (answers in Admin > Novidades; SQL 0018 runs after publishing).
+
 - [x] Remove the guideline visibility switch; place the reading alert only on the student's home cards and centralize training guidelines in Diretrizes & Suplementação.
 
 - [x] Add private confirmed-choice memory, personal alternative ranking, and suggestion replacement without automatic prescription changes.

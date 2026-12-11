@@ -282,3 +282,67 @@ describe("Trocas discretas", () => {
     expect(screen.getByRole("button", { name: /ou Morango · 300 g/ })).toBeInTheDocument();
   });
 });
+
+describe("Grupo direcionado a uma opção (ex.: gordura só na Opção 2)", () => {
+  /** Almoço com gordura só na Opção 2: na Opção 1 ela não existe. */
+  const fatOnlyInOption2 = () => ({ ...lunch(), optionHiddenKinds: { "0": ["fat"] } });
+
+  it("escolhendo a Opção 1 a gordura some; escolhendo a Opção 2 ela aparece", async () => {
+    await renderViewer(payloadOf([fatOnlyInOption2()]));
+    expect(screen.getByText("Arroz branco (cru)")).toBeInTheDocument();
+    expect(screen.queryByText("GORDURA")).not.toBeInTheDocument();
+    expect(screen.queryByText("Azeite de oliva extra virgem")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Opção 2/ }));
+    expect(screen.getByText("GORDURA")).toBeInTheDocument();
+    expect(screen.getByText("Azeite de oliva extra virgem")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Opção 1/ }));
+    expect(screen.queryByText("GORDURA")).not.toBeInTheDocument();
+    expect(screen.queryByText("Azeite de oliva extra virgem")).not.toBeInTheDocument();
+  });
+
+  it("sem direcionamento nada muda: a gordura repete nas duas opções", async () => {
+    await renderViewer(payloadOf([lunch()]));
+    expect(screen.getByText("Azeite de oliva extra virgem")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Opção 2/ }));
+    expect(screen.getByText("Azeite de oliva extra virgem")).toBeInTheDocument();
+  });
+
+  it("o placar de macros não soma a gordura da opção em que ela não vale", async () => {
+    const plain = await renderViewer(payloadOf([lunch()]));
+    const plainOpt1 = energy();
+    fireEvent.click(screen.getByRole("radio", { name: /Opção 2/ }));
+    const plainOpt2 = energy();
+    plain.unmount();
+
+    await renderViewer(payloadOf([fatOnlyInOption2()]));
+    expect(energy()).toBeLessThan(plainOpt1); // Opção 1 sem o azeite
+    fireEvent.click(screen.getByRole("radio", { name: /Opção 2/ }));
+    expect(energy()).toBe(plainOpt2); // Opção 2 continua igual (azeite incluso)
+  });
+
+  it("o nome da opção no seletor segue o que aparece nela", async () => {
+    await renderViewer(payloadOf([fatOnlyInOption2()]));
+    const radios = within(screen.getByRole("radiogroup", { name: /opção da refeição/i })).getAllByRole("radio");
+    expect(radios[0].textContent).toMatch(/Arroz branco \+ Frango peito/);
+    expect(radios[0].textContent).not.toMatch(/Azeite/);
+  });
+
+  it("nunca deixa uma opção vazia: se o direcionamento tirasse tudo, é ignorado", async () => {
+    const all = { ...lunch(), optionHiddenKinds: { "0": ["carb", "protein", "fat"] } };
+    await renderViewer(payloadOf([all]));
+    expect(screen.getByText("Arroz branco (cru)")).toBeInTheDocument();
+    expect(screen.getByText("Frango peito s/ pele (cru)")).toBeInTheDocument();
+  });
+
+  it("com uma opção só o direcionamento não vale (nada some)", async () => {
+    const single = {
+      ...lunch(),
+      options: lunch().options.filter((o) => o.title === "Opção 1"),
+      optionHiddenKinds: { "0": ["fat"] },
+    };
+    await renderViewer(payloadOf([single]));
+    expect(screen.getByText("Azeite de oliva extra virgem")).toBeInTheDocument();
+  });
+});
