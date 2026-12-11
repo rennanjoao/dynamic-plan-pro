@@ -34,6 +34,7 @@ import StudentOnboardingCard from "@/components/student/StudentOnboardingCard";
 import WhatsNewHost from "@/components/student/WhatsNewHost";
 import TutorialVideoDialog from "@/components/student/TutorialVideoDialog";
 import { markTutorialSeen, wasTutorialSeen, type TutorialKey } from "@/lib/tutorialVideos";
+import { useTutorialFromUrl } from "@/hooks/useTutorialFromUrl";
 import WhatsNewHistoryLink from "@/components/student/WhatsNewHistoryLink";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { buildPixBrCode } from "@/lib/pixBrCode";
@@ -214,6 +215,9 @@ export default function StudentArea() {
   // Vídeo completo de boas-vindas: 1ª vez com protocolo liberado, depois do passo a passo.
   const [onboardingBusy, setOnboardingBusy] = useState(true);
   const [tutorial, setTutorial] = useState<TutorialKey | null>(null);
+
+  // Botão do aviso de novidades ("Assistir ao vídeo") chega com ?tutorial=<chave>.
+  useTutorialFromUrl(setTutorial, !!previewAs);
 
   // ─── Auth / Impersonation Intercept ───
   useEffect(() => {
@@ -551,9 +555,9 @@ export default function StudentArea() {
       {!previewAs && (
         <TutorialVideoDialog
           video={tutorial}
-          intro="Boas-vindas! Veja como usar o app. Quando quiser rever, é só pedir ao Agente Elite Prime."
+          intro={tutorial === "completo" ? "Boas-vindas! Veja como usar o app. Quando quiser rever, é só pedir ao Agente Elite Prime." : undefined}
           closeLabel="Fechar"
-          onClose={() => { if (userId) markTutorialSeen(userId); setTutorial(null); }}
+          onClose={() => { if (userId && tutorial === "completo") markTutorialSeen(userId); setTutorial(null); }}
         />
       )}
       {/* Novidades da plataforma: desligado no Modo Espelho do coach (não consome o aviso do aluno) */}
