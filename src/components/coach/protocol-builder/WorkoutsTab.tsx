@@ -24,6 +24,7 @@ import { MobilityTemplateBar } from "@/components/coach/MobilityTemplateBar";
 import WorkoutPeriodizationEditor from "../WorkoutPeriodizationEditor";
 import { WeeklyVolumeDashboard } from "./WeeklyVolumeDashboard";
 import { ProtocolPayload, makeEmptyExercise, isMobilityExercise, isLegacyMobilityExercise } from "@/lib/protocolSchema";
+import { normalizeExerciseFlag } from "@/lib/exerciseFlags";
 import { applyDayExercisesChange, buildExercisesWithLibraryAdditions } from "@/lib/workoutExerciseOps";
 import { dropOntoForGroup, groupInfoAt, groupLabel, linkWithNext, newGroupId, unlinkGroup } from "@/lib/exerciseGroups";
 import { duplicateWorkoutDay, nextWorkoutKey } from "@/lib/workoutDayOps";
@@ -34,7 +35,7 @@ import { makeInvertSetting, type InvertMode } from "@/lib/workoutInversion";
 import { PeriodizationTemplateQuickPicker } from "@/components/coach/PeriodizationTemplateQuickPicker";
 import { RX_FIELDS, exceptionValue, setExceptionAllWeeks, type RxField } from "@/lib/prescriptionResolve";
 import { RX_EXAMPLE } from "@/lib/rxPresets";
-import { CardioSection, ExerciseMenu, InvertBadge, RxInput, WeekStripEditor, WorkoutMenu } from "./WorkoutsTabParts";
+import { CardioSection, ExerciseFlagPicker, ExerciseFlagPill, ExerciseMenu, InvertBadge, RxInput, WeekStripEditor, WorkoutMenu } from "./WorkoutsTabParts";
 import { ModelsMenu } from "./ModelsMenu";
 
 import {
@@ -167,6 +168,9 @@ export function WorkoutModelsMenu({
     </>
   );
 }
+
+/** Sinalização válida do exercício (ou undefined). */
+const flagOf = (ex: unknown) => normalizeExerciseFlag((ex as { flag?: unknown } | null)?.flag);
 
 export function WorkoutsTab({
   payload, setPayload, coachId, onOpenTemplateLibrary, variant = "protocol", hideModelsMenu = false, onOpenMacros, sessionLimitMin,
@@ -504,6 +508,8 @@ export function WorkoutsTab({
 
   const [altOpen, setAltOpen] = useState<string | null>(null);
   const [obsOpen, setObsOpen] = useState<Record<string, boolean>>({});
+  // Janelinha da sinalização do exercício: id da linha aberta (uma por vez).
+  const [flagOpen, setFlagOpen] = useState<string | null>(null);
 
   return (
     <div className="space-y-3">
@@ -798,7 +804,13 @@ export function WorkoutsTab({
                 >
                   <GripVertical className="w-4 h-4" />
                 </button>
-                <div className="min-w-0 flex items-center gap-1">
+                <div className="relative min-w-0 flex items-center gap-1">
+                  <ExerciseFlagPicker
+                    open={flagOpen === rowId}
+                    onOpenChange={(v) => setFlagOpen(v ? rowId : null)}
+                    flag={flagOf(ex)}
+                    onChange={(flag) => updEx(di, ei, { flag })}
+                  />
                   <div className="min-w-0 flex-1">
                     <ExercisePickerInput
                       value={ex.name}
@@ -836,11 +848,13 @@ export function WorkoutsTab({
                     canMoveUp={si > 0}
                     canMoveDown={si < strengthList.length - 1}
                     onAlternatives={() => setTimeout(() => setAltOpen(rowId), 0)}
-                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
+                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined, flag: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
                     onMove={(dir) => swapStrength(di, strengthList, si, dir)}
                     onDelete={() => removeExerciseAt(di, ei)}
                     onLinkNext={canLinkNext ? () => linkNext(di, si) : undefined}
                     onUnlink={group ? () => unlink(di, group.groupId) : undefined}
+                    flag={flagOf(ex)}
+                    onFlag={() => setTimeout(() => setFlagOpen(rowId), 0)}
                   />
                 </div>
 
@@ -890,13 +904,21 @@ export function WorkoutsTab({
                     canMoveUp={si > 0}
                     canMoveDown={si < strengthList.length - 1}
                     onAlternatives={() => setTimeout(() => setAltOpen(rowId), 0)}
-                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
+                    onToMobility={() => { updEx(di, ei, { is_mobility: true, groupId: undefined, flag: undefined }); setMobOpen((s) => ({ ...s, [di]: true })); }}
                     onMove={(dir) => swapStrength(di, strengthList, si, dir)}
                     onDelete={() => removeExerciseAt(di, ei)}
                     onLinkNext={canLinkNext ? () => linkNext(di, si) : undefined}
                     onUnlink={group ? () => unlink(di, group.groupId) : undefined}
+                    flag={flagOf(ex)}
+                    onFlag={() => setTimeout(() => setFlagOpen(rowId), 0)}
                   />
                 </div>
+
+                {flagOf(ex) && (
+                  <div className="col-span-3 md:col-start-2 md:col-span-6 justify-self-start">
+                    <ExerciseFlagPill flag={flagOf(ex)!} onOpen={() => setFlagOpen(rowId)} />
+                  </div>
+                )}
 
                 {si === 0 && strengthList.length > 1 && !periodOn && (
                   <button

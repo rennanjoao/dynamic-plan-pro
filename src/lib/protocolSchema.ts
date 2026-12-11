@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EXERCISE_FLAGS } from "@/lib/exerciseFlags";
 
 export const SPLIT_OPTIONS = [
   { value: "AB", label: "AB" },
@@ -52,6 +53,10 @@ export const ExerciseSchema = z.object({
   // Obs do coach para cada alternativa (chave do exercício da biblioteca → texto).
   // O aluno vê ao trocar para essa alternativa no Modo Treino.
   substitute_notes: z.record(z.string()).optional(),
+  // Sinalização de esforço escolhida pelo coach (ex.: "Última série até a falha").
+  // Opcional: sem o campo, nada aparece. Valor desconhecido vira "sem sinalização"
+  // em vez de derrubar o exercício. Textos e regras: src/lib/exerciseFlags.ts.
+  flag: z.enum(EXERCISE_FLAGS).optional().catch(undefined),
   // Mobilidade/alongamento: exercícios marcados NÃO entram na lista principal
   // do treino do aluno — são exibidos num bloco separado ("Mobilidade e
   // Alongamento"). Itens antigos, sem o campo, seguem como treino de força.

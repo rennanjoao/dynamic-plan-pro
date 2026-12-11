@@ -16,6 +16,7 @@ import { WEEKDAYS, isMobilityExercise } from "@/lib/protocolSchema";
 import { MobilityExerciseRow } from "@/components/student/MobilityExerciseRow";
 import { ExerciseAudioPlayer } from "@/components/shared/ExerciseAudioPlayer";
 import { CadenceInfoButton } from "@/components/shared/CadenceInfo";
+import { ExerciseFlagBadge } from "@/components/shared/ExerciseFlagBadge";
 import { ExerciseGroupHeader, GroupBadge, groupCardClass } from "@/components/shared/ExerciseGroupHeader";
 import { groupInfoAt, groupRests } from "@/lib/exerciseGroups";
 import { formatCadence } from "@/lib/cadence";
@@ -158,6 +159,7 @@ export default function StudentProtocolPreview({ open, onClose, payload, student
                                   <p className="font-semibold text-sm tabular-nums tracking-wider">{formatCadence(ex.cadence)}</p>
                                 </div>
                               )}
+                              <ExerciseFlagBadge exercise={ex} className="mt-2" />
                               {ex.notes && (
                                 <p className="text-xs text-muted-foreground mt-2 italic bg-muted/30 p-2 rounded border-l-2 border-primary/50">
                                   {ex.notes}
