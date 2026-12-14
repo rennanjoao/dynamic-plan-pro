@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 import { buildCorsHeaders } from "../_shared/cors.ts";
+import { clientIp } from "../_shared/clientIp.ts";
 import { groqChat } from "../_shared/groq.ts";
 const SYSTEM_PROMPT = `Você é o assistente oficial da plataforma Elite Hub.
 Responda de forma direta, objetiva e em no máximo 3 frases, salvo pedido de detalhe.
@@ -27,7 +28,7 @@ serve(async (req: Request) => {
     // ficava sem NENHUM limite — corpo de tamanho livre e sem controle de
     // quantas vezes a mesma origem chama a function. Isso permitia consumir
     // a GROQ_API_KEY sem limite. Aplica limite por IP + tamanho de payload.
-    const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
+    const ip = clientIp(req);
     const admin = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
