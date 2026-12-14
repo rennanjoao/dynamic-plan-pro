@@ -141,6 +141,13 @@
       "when": 1797204305236,
       "tag": "0019_fix_draft_save_ambiguous_protocol_id",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797288925252,
+      "tag": "0020_novidade_treino_rir_cadencia",
+      "breakpoints": true
     }
   ]
 }

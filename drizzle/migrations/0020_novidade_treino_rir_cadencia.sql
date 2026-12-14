@@ -1,12 +1,3 @@
--- 0019_novidade_treino_rir_cadencia.sql
--- Recado de novidade do Treino (RIR e cadência) para os alunos, com o botão que abre o vídeo com voz.
---
--- ORDEM: clique em Publish no Lovable primeiro e rode este SQL depois — o botão do recado abre o vídeo
--- /tutorial/novidade-treino.mp4, que só existe no app depois de publicado. Pode rodar mais de uma vez:
--- nada é duplicado e nada é apagado. Não muda tabela nem política, só cadastra o recado.
---
--- Para pausar o recado: Admin > Novidades > desligar "Publicado".
-
 INSERT INTO public.app_announcements (slug, title, audience, is_active, slides)
 VALUES (
   'treino-rir-e-cadencia',
