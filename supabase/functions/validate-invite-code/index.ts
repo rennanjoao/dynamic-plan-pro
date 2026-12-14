@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { buildCorsHeaders } from "../_shared/cors.ts";
+import { clientIp } from "../_shared/clientIp.ts";
 serve(async (req) => {
   const corsHeaders = buildCorsHeaders(req.headers.get("origin"));
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -24,7 +25,7 @@ serve(async (req) => {
     // Function pública por design (chamada antes do login). Sem limite ela
     // permitia testar códigos em massa. Mesmo padrão de resolve-referral-coach:
     // 15 tentativas/minuto por IP. Se o limitador falhar, não bloqueia o aluno.
-    const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
+    const ip = clientIp(req);
     const { data: allowed, error: rateErr } = await admin.rpc("check_rate_limit", {
       _bucket: `validate-invite-code:${ip}`,
       _max_hits: 15,

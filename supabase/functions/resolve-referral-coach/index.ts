@@ -12,6 +12,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildCorsHeaders } from "../_shared/cors.ts";
+import { clientIp } from "../_shared/clientIp.ts";
 
 Deno.serve(async (req: Request) => {
   const corsHeaders = buildCorsHeaders(req.headers.get("origin"));
@@ -32,7 +33,7 @@ Deno.serve(async (req: Request) => {
     // Function pública por design (chamada antes do login), mas sem limite
     // nenhum ela virava um oráculo pra varrer códigos de indicação válidos
     // por tentativa e erro. Limite por IP: 15 tentativas/minuto.
-    const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
+    const ip = clientIp(req);
     const { data: allowed, error: rateErr } = await admin.rpc("check_rate_limit", {
       _bucket: `resolve-referral-coach:${ip}`,
       _max_hits: 15,

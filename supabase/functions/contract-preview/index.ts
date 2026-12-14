@@ -5,6 +5,7 @@
 // vai mascarado (CNPJ é dado público e vai completo).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildCorsHeaders } from "../_shared/cors.ts";
+import { clientIp } from "../_shared/clientIp.ts";
 
 function maskCpf(d: string): string {
   return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
@@ -22,7 +23,7 @@ Deno.serve(async (req: Request) => {
     if (!/^[0-9a-f-]{36}$/i.test(coachId)) return json({ error: "Treinador inválido." }, 400);
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
+    const ip = clientIp(req);
     const { data: allowed, error: rateErr } = await admin.rpc("check_rate_limit", {
       _bucket: `contract-preview:${ip}`,
       _max_hits: 15,
