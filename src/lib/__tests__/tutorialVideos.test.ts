@@ -52,8 +52,8 @@ describe("vídeo de novidades do treino (RIR e cadência)", () => {
     expect(tutorialFromParam("")).toBeNull();
     expect(tutorialFromParam(null)).toBeNull();
   });
-  it("o recado do SQL 0019 vira 3 slides válidos e o botão do vídeo usa uma rota/chave aceitas", () => {
-    const sql = readFileSync(resolve(process.cwd(), "drizzle/migrations/0019_novidade_treino_rir_cadencia.sql"), "utf8");
+  it("o recado do SQL 0020 vira 3 slides válidos e o botão do vídeo usa uma rota/chave aceitas", () => {
+    const sql = readFileSync(resolve(process.cwd(), "drizzle/migrations/0020_novidade_treino_rir_cadencia.sql"), "utf8");
     const json = /\$json\$([\s\S]*?)\$json\$/.exec(sql)?.[1];
     expect(json).toBeTruthy();
     const raw = JSON.parse(json as string);
