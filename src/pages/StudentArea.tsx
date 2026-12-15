@@ -33,7 +33,8 @@ import CoachUpdatesHistoryDialog from "@/components/student/CoachUpdatesHistoryD
 import StudentOnboardingCard from "@/components/student/StudentOnboardingCard";
 import WhatsNewHost from "@/components/student/WhatsNewHost";
 import TutorialVideoDialog from "@/components/student/TutorialVideoDialog";
-import { markTutorialSeen, wasTutorialSeen, type TutorialKey } from "@/lib/tutorialVideos";
+import { isNewStudentForWelcome, markTutorialSeen, wasTutorialSeen, type TutorialKey } from "@/lib/tutorialVideos";
+import { useFirstProtocolOpenedAt } from "@/hooks/useFirstProtocolOpenedAt";
 import { useTutorialFromUrl } from "@/hooks/useTutorialFromUrl";
 import WhatsNewHistoryLink from "@/components/student/WhatsNewHistoryLink";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -212,7 +213,7 @@ export default function StudentArea() {
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
   const [notifyingCoach, setNotifyingCoach] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
-  // Vídeo completo de boas-vindas: 1ª vez com protocolo liberado, depois do passo a passo.
+  // Vídeo completo de boas-vindas: aluno novo, 1ª vez com protocolo liberado, depois do passo a passo.
   const [onboardingBusy, setOnboardingBusy] = useState(true);
   const [tutorial, setTutorial] = useState<TutorialKey | null>(null);
 
@@ -425,11 +426,14 @@ export default function StudentArea() {
     },
   });
 
+  // Boas-vindas: só aluno NOVO (1ª abertura do protocolo depois do lançamento do vídeo). Aluno ativo não recebe.
+  const { data: firstProtocolOpenedAt } = useFirstProtocolOpenedAt(userId);
   useEffect(() => {
     if (!userId || previewAs || onboardingBusy || hasProtocol !== true) return;
+    if (!isNewStudentForWelcome(firstProtocolOpenedAt)) return;
     if (wasTutorialSeen(userId)) return;
     setTutorial("completo");
-  }, [userId, previewAs, onboardingBusy, hasProtocol]);
+  }, [userId, previewAs, onboardingBusy, hasProtocol, firstProtocolOpenedAt]);
 
   const firstName = profile?.full_name ? profile.full_name.split(" ")[0] : "Aluno";
   const anamnesisEdits = Number(anamnesisMeta?.student_edit_count ?? 0);
