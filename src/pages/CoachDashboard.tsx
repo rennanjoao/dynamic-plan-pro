@@ -202,6 +202,12 @@ function CoachDashboardInner() {
     setQueue(list);
     void goToStudent(list[0]);
   };
+  // "Começar": mesmo caminho do "Responder" (abre o protocolo), com as setas passando por quem espera.
+  const openAwaitingQueue = () => {
+    if (!awaitingQueue[0]) return;
+    openProtocol(awaitingQueue[0]);
+    setQueue(awaitingQueue);
+  };
   // Próximo da fila "aguardando resposta" (fora o aluno aberto agora).
   const nextAwaiting = latestFbStudent
     ? awaitingQueue.find((s) => s.id !== latestFbStudent.id) ?? null
@@ -384,7 +390,7 @@ function CoachDashboardInner() {
                   <Button
                     size="sm"
                     className="shrink-0 bg-amber-500 hover:bg-amber-600 text-white"
-                    onClick={() => openFeedback(awaitingQueue[0])}
+                    onClick={() => openAwaitingQueue()}
                     data-testid="awaiting-start"
                   >
                     Começar
@@ -492,8 +498,9 @@ function CoachDashboardInner() {
                     onOpenProfile={openProfile}
                     onProtocol={openProtocol}
                     onUnlink={setUnlinkTarget}
-                    onLatestFeedback={(st) => openFeedback(st)}
+                    onLatestFeedback={(st) => (st.awaitingReply ? openProtocol(st) : openFeedback(st))}
                     onTogglePause={(st) => (st.pausedAt ? void setPaused(st, false) : setPauseTarget(st))}
+                    onSnooze={(st) => setSettingsStudent(st)}
                   />
                 ))}
                 {totalPages > 1 && (
@@ -652,7 +659,7 @@ function CoachDashboardInner() {
           onClose={() => setProfileStudent(null)}
           coachId={coachId}
           initialTab={profileTab}
-          onReply={(st, checkinId) => openFeedback(st, checkinId)}
+          onReply={(st, checkinId) => (checkinId ? openFeedback(st, checkinId) : openProtocol(st))}
           onEditProtocol={openProtocol}
           onConfigure={(st) => setSettingsStudent(st)}
         />

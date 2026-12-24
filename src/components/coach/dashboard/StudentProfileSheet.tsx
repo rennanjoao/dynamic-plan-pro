@@ -148,6 +148,7 @@ export function StudentProfileSheet({
               criticalDays={student.criticalDays}
               lastFeedback={student.lastFeedback}
               awaitingFirstProtocol={student.awaitingFirstProtocol}
+              snoozedUntil={student.snoozedUntil}
             />
             <ClinicalSignalBadge signal={student.clinicalSignal} />
             <InsightBadge situacao={student.insightSituacao} />

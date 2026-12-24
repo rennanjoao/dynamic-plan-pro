@@ -6,6 +6,8 @@ import { getClinicalSignal, type ClinicalSignal } from "@/lib/checkInSchema";
 import type { CoachInsightSituacao } from "@/lib/coachInsights";
 import { queryKeys } from "@/lib/queryKeys";
 import { awaitingReplyByStudent, type AwaitingReply } from "@/lib/coachPending";
+import { fetchCheckinMarks } from "@/lib/coachCheckinMarks";
+import { fetchRecentCheckins } from "@/lib/recentCheckins";
 
 export type AlertLevel = "critical" | "warning" | "ok";
 
@@ -73,6 +75,11 @@ export interface StudentStatus {
    */
   pausedAt?: string | null;
   pausedReason?: string | null;
+  /**
+   * Alerta de atraso adiado pelo coach até este dia (AAAA-MM-DD, inclusive).
+   * Só vem preenchido enquanto o adiamento vale; passou a data, volta null.
+   */
+  snoozedUntil?: string | null;
 }
 
 export type StudentListSort = "priority" | "manual";
@@ -238,19 +245,10 @@ export function useCoachStudentsPaged(
         });
       } catch { /* sem ordem manual nem pausa */ }
 
-      const [{ data: sProfiles }, { data: profiles }, { data: lastCi }, { data: protoRows }, { data: accessSubs }] = await Promise.all([
+      const [{ data: sProfiles }, { data: profiles }, lastCi, { data: protoRows }, { data: accessSubs }, marks] = await Promise.all([
         supabase.from("student_profiles").select("user_id, full_name").in("user_id", ids),
         supabase.from("profiles").select("user_id, full_name, email").in("user_id", ids),
-        supabase
-          .from("check_ins")
-          .select("student_id, coach_id, submitted_at, updated_at, payload, coach_feedback")
-          .in("student_id", ids)
-          // Registros anteriores ao trigger podem não ter coach_id. Como os
-          // alunos acima já pertencem ao vínculo ativo, esses legados entram
-          // como fallback sem misturar check-ins de outro coach identificado.
-          .or(`coach_id.eq.${coachId},coach_id.is.null`)
-          .order("submitted_at", { ascending: false })
-          .limit(ids.length * 3), // teto explícito, evita full-scan se aluno tiver muitos check-ins
+        fetchRecentCheckins(ids, coachId),
         supabase
           .from("protocols")
           .select("student_id, created_at, student_first_viewed_at")
@@ -266,6 +264,8 @@ export function useCoachStudentsPaged(
           .in("student_id", ids)
           .in("status", ["active", "pending", "overdue"])
           .eq("plan_kind", "access"),
+        // Respondido pelo protocolo e adiamento (ver coachCheckinMarks.ts).
+        fetchCheckinMarks(ids, coachId),
       ]);
       const accessOnlyIds = new Set(((accessSubs ?? []) as { student_id: string }[]).map((r) => r.student_id));
 
@@ -280,7 +280,7 @@ export function useCoachStudentsPaged(
       const lastCiByStudent = new Map<string, string>();
       const lastCiTimeByStudent = new Map<string, number>();
       const lastCiPayloadByStudent = new Map<string, Record<string, unknown> | null>();
-      lastCi?.forEach((c) => {
+      lastCi.forEach((c) => {
         const t = effectiveTime(c);
         const prevT = lastCiTimeByStudent.get(c.student_id);
         if (prevT === undefined || t > prevT) {
@@ -294,9 +294,13 @@ export function useCoachStudentsPaged(
       });
 
       // Pendências do coach: último check-in do aluno ainda sem resposta.
-      const awaitingByStudent = awaitingReplyByStudent(
-        (lastCi ?? []) as { student_id: string; submitted_at: string; coach_feedback: string | null }[],
-      );
+      const handledByStudent = new Map<string, string>();
+      const snoozeBy = new Map<string, string>();
+      marks.forEach((m, sid) => {
+        if (m.handledAt) handledByStudent.set(sid, m.handledAt);
+        if (m.snoozedUntil) snoozeBy.set(sid, m.snoozedUntil);
+      });
+      const awaitingByStudent = awaitingReplyByStudent(lastCi, handledByStudent);
 
       // Data em que o ALUNO abriu um protocolo pela primeira vez. É esse
       // momento — e não o "coach salvou" — que liga o radar de feedback.
@@ -332,6 +336,7 @@ export function useCoachStudentsPaged(
         const pause = pauseBy.get(sid) ?? null;
         // Pausado: fica no painel, mas fora do radar (sem alerta, sinal ou fila de resposta).
         const muted = accessOnly || !!pause;
+        const snoozedUntil = snoozeBy.get(sid) ?? null;
 
         const name =
           sp?.full_name ||
@@ -346,7 +351,7 @@ export function useCoachStudentsPaged(
           lastFeedback,
           lastWorkout: null,
           lastMeal: null,
-          alertLevel: awaitingFirstProtocol || muted ? "ok" : getAlertLevel(referenceDate, warning, critical),
+          alertLevel: awaitingFirstProtocol || muted || snoozedUntil ? "ok" : getAlertLevel(referenceDate, warning, critical),
           awaitingFirstProtocol,
           daysInactive: awaitingFirstProtocol ? 0 : daysSince(referenceDate),
           daysSinceLastFeedback: awaitingFirstProtocol ? 0 : daysSince(referenceDate),
@@ -364,6 +369,7 @@ export function useCoachStudentsPaged(
           manualOrder: manualOrderBy.get(sid) ?? null,
           pausedAt: pause?.at ?? null,
           pausedReason: pause?.reason ?? null,
+          snoozedUntil,
         };
       });
 

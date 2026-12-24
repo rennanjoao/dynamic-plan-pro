@@ -14,6 +14,48 @@ import { notificationTarget } from "@/lib/coachNotifications";
 const ci = (id: string, submitted_at: string, coach_feedback: string | null, student_id = "s1") =>
   ({ id, submitted_at, coach_feedback, student_id });
 
+describe("publicar o protocolo conta como resposta ao check-in", () => {
+  it("check-in sem feedback escrito deixa de ser pendente se o protocolo foi publicado depois dele", () => {
+    const rows = [ci("a", "2026-12-20T10:00:00Z", null)];
+    expect(unansweredSinceLastReply(rows)).toHaveLength(1);
+    expect(unansweredSinceLastReply(rows, "2026-12-21T09:00:00Z")).toHaveLength(0);
+  });
+
+  it("publicação ANTES do check-in não responde ele", () => {
+    const rows = [ci("a", "2026-12-20T10:00:00Z", null)];
+    expect(unansweredSinceLastReply(rows, "2026-12-19T09:00:00Z")).toHaveLength(1);
+  });
+
+  it("só os check-ins enviados depois da publicação seguem pendentes", () => {
+    const rows = [
+      ci("novo", "2026-12-23T10:00:00Z", null),
+      ci("velho", "2026-12-20T10:00:00Z", null),
+    ];
+    expect(unansweredSinceLastReply(rows, "2026-12-21T09:00:00Z").map((r) => r.id)).toEqual(["novo"]);
+  });
+
+  it("awaitingReplyByStudent usa a publicação de cada aluno", () => {
+    const rows = [
+      ci("a", "2026-12-20T10:00:00Z", null, "s1"),
+      ci("b", "2026-12-20T10:00:00Z", null, "s2"),
+    ];
+    const m = awaitingReplyByStudent(rows, new Map([["s1", "2026-12-21T09:00:00Z"]]));
+    expect(m.has("s1")).toBe(false);
+    expect(m.get("s2")).toEqual({ count: 1, since: "2026-12-20T10:00:00Z" });
+  });
+
+  it("data de publicação inválida ou ausente não esconde pendência", () => {
+    const rows = [ci("a", "2026-12-20T10:00:00Z", null)];
+    expect(unansweredSinceLastReply(rows, "lixo")).toHaveLength(1);
+    expect(unansweredSinceLastReply(rows, null)).toHaveLength(1);
+  });
+
+  it("pickCheckinToOpen abre o mais recente quando a publicação já respondeu tudo", () => {
+    const rows = [ci("a", "2026-12-20T10:00:00Z", null), ci("b", "2026-12-18T10:00:00Z", null)];
+    expect(pickCheckinToOpen(rows, "2026-12-21T09:00:00Z")?.id).toBe("a");
+  });
+});
+
 describe("pendências do coach (check-ins aguardando resposta)", () => {
   it("aluna que enviou e não teve resposta fica pendente — mesmo estando 'Em dia'", () => {
     const m = awaitingReplyByStudent([

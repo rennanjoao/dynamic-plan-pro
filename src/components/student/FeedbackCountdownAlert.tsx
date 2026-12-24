@@ -11,6 +11,9 @@
  * card mostrando prazos fixos de 13/14/16/17 dias, fora de sincronia com o
  * que o coach e os e-mails já mostravam para o mesmo aluno.
  *
+ * Se o coach adiou o check-in (`feedback_snoozed_until`), nenhum aviso de
+ * atraso aparece até o fim do dia escolhido.
+ *
  * Regras (com os defaults de 14/16 dias, iguais aos do resto do app):
  *  - 13 dias  → pré-aviso (azul)
  *  - 14 dias  → dia do feedback (verde)
@@ -32,6 +35,8 @@ interface Props {
   warningDays?: number;
   /** Vem de coach_students.critical_days (via coachLink em StudentArea). Default 16, igual ao resto do app. */
   criticalDays?: number;
+  /** coach_students.feedback_snoozed_until ainda valendo (AAAA-MM-DD). */
+  snoozedUntil?: string | null;
 }
 
 function daysSince(iso: string | null | undefined): number | null {
@@ -41,7 +46,7 @@ function daysSince(iso: string | null | undefined): number | null {
   return Math.floor((Date.now() - t) / 86_400_000);
 }
 
-export default function FeedbackCountdownAlert({ userId, dismissed, onDismiss, warningDays, criticalDays }: Props) {
+export default function FeedbackCountdownAlert({ userId, dismissed, onDismiss, warningDays, criticalDays, snoozedUntil }: Props) {
   const navigate = useNavigate();
 
   // Mesmos defaults usados em useCoachStudents.ts (dashboard do coach) e em
@@ -106,6 +111,8 @@ export default function FeedbackCountdownAlert({ userId, dismissed, onDismiss, w
       />
     );
   }
+
+  if (snoozedUntil) return null;
 
   // Bucket
   type Bucket = "pre" | "today" | "late" | "critical";

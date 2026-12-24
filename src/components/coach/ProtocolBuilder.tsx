@@ -46,7 +46,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, MessageSquareReply } from "lucide-react";
+import {
+  AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogCancel, AlertDialogAction,
+} from "@/components/ui/alert-dialog";
+import { unansweredSinceLastReply, waitingLabel } from "@/lib/coachPending";
+import { fetchHandledAt, markCheckinsHandled } from "@/lib/coachCheckinMarks";
 import { lazy, Suspense } from "react";
 import {
   Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
@@ -226,6 +231,37 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
   const [setupMeals, setSetupMeals] = useState(5);
   const [setupCarbCycle, setSetupCarbCycle] = useState(false);
   const [consultOpen, setConsultOpen] = useState(false);
+  // Publicar com check-in esperando resposta: pergunta se também vai dar feedback.
+  const [askFeedbackOpen, setAskFeedbackOpen] = useState(false);
+  const lastSaveOkRef = useRef(false);
+  // Check-ins do aluno ainda sem resposta (sem feedback escrito e sem publicação do protocolo para eles).
+  const { data: pendingCheckins = [] } = useQuery({
+    queryKey: ["builder-pending-checkins", studentId],
+    enabled: !!studentId,
+    // Sempre relê ao abrir: o check-in pode ter sido respondido em outra tela há instantes.
+    staleTime: 0,
+    queryFn: async () => {
+      const [{ data }, handledAt] = await Promise.all([
+        sb.from("check_ins").select("id, submitted_at, coach_feedback, urgent:payload->>atencao_urgente").eq("student_id", studentId)
+          .order("submitted_at", { ascending: false }).limit(60),
+        fetchHandledAt(studentId),
+      ]);
+      return unansweredSinceLastReply(
+        (data ?? []) as { id: string; submitted_at: string; coach_feedback: string | null; urgent?: string | null }[],
+        handledAt,
+      );
+    },
+  });
+  // Qual check-in o painel abre quando vem do "Atualizar e dar feedback" (depois de publicar ele já não está pendente).
+  const [consultCheckinId, setConsultCheckinId] = useState<string | null>(null);
+  const refreshPendingReplies = () => {
+    qc.invalidateQueries({ queryKey: ["builder-pending-checkins", studentId] });
+    qc.invalidateQueries({ queryKey: ["coach-priority-queue"] });
+    qc.invalidateQueries({ queryKey: queryKeys.coachCycleSummary(studentId) });
+    qc.invalidateQueries({
+      predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("coach-students"),
+    });
+  };
   const [previewOpen, setPreviewOpen] = useState(false);
   // Ordem do trabalho: Treino → Macros → Dieta → Diretrizes (as diretrizes
   // explicam o que já foi montado). Abre no Treino.
@@ -843,6 +879,7 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
   }
 
   async function save(opts: { asDraft?: boolean } = {}) {
+    lastSaveOkRef.current = false;
     if (!payload) return;
     // Semana Corrida com alterações: o Salvar/Publicar do protocolo salva junto
     // (antes eram dois botões e a edição podia se perder ao publicar).
@@ -991,6 +1028,19 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
       }
       qc.invalidateQueries({ queryKey: ["protocol-builder", studentId] });
       qc.invalidateQueries({ queryKey: queryKeys.studentProtocol(studentId) });
+      // Publicar com check-in esperando já responde o aluno: marca até o envio mais novo visto aqui.
+      if (!opts.asDraft) {
+        const newestSeen = pendingCheckins[pendingCheckins.length - 1]?.submitted_at;
+        if (newestSeen && coachId) {
+          const markError = await markCheckinsHandled(coachId, studentId, newestSeen);
+          if (markError) {
+            console.warn("[checkin handled] não gravou", markError);
+            toast.warning("Protocolo publicado, mas o aviso de resposta continua: não consegui marcar o check-in como respondido.");
+          }
+        }
+        refreshPendingReplies();
+      }
+      lastSaveOkRef.current = true;
       setIsDirty(false);
     } catch (e) {
       const message = e instanceof Error ? e.message : "Erro ao salvar";
@@ -1002,6 +1052,19 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
         toast.error(message);
       }
     } finally { setSaving(false); }
+  }
+
+  // Botão "Publicar": com check-in esperando resposta, pergunta se o coach quer
+  // também escrever o feedback. Das duas formas o aviso de resposta some.
+  function requestPublish() {
+    if (pendingCheckins.length > 0) setAskFeedbackOpen(true);
+    else void save();
+  }
+  async function publishThenFeedback(withFeedback: boolean) {
+    setAskFeedbackOpen(false);
+    setConsultCheckinId(withFeedback ? pendingCheckins[pendingCheckins.length - 1]?.id ?? null : null);
+    await save();
+    if (withFeedback && lastSaveOkRef.current) setConsultOpen(true);
   }
 
   // [Consolidação de templates] O antigo saveAsTemplate() daqui sempre fazia
@@ -1024,6 +1087,26 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
         <StudentContextStrip studentId={studentId} onOpenAnamnesis={() => setConsultOpen(true)} />
         {/* Nota privada do coach sobre o aluno (o aluno não vê). */}
         <StudentPrivateNote coachId={coachId} studentId={studentId} />
+        {pendingCheckins.length > 0 && (
+          <div
+            data-testid="builder-awaiting-reply"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+          >
+            <MessageSquareReply className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="flex-1 min-w-[200px]">
+              <strong className="text-amber-800 dark:text-amber-300">
+                {pendingCheckins.length > 1 ? `${pendingCheckins.length} check-ins esperando resposta` : "Check-in esperando resposta"}
+              </strong>
+              <span className="text-xs text-muted-foreground"> · {waitingLabel(pendingCheckins[0].submitted_at)} · publicar o protocolo também responde</span>
+              {pendingCheckins.some((c) => c.urgent === "Sim") && (
+                <span className="block text-xs font-semibold text-red-600 dark:text-red-400">Marcado como atenção urgente: leia antes de publicar.</span>
+              )}
+            </span>
+            <Button size="sm" variant="outline" className="h-8" onClick={() => { setConsultCheckinId(null); setConsultOpen(true); }}>
+              Ver check-in
+            </Button>
+          </div>
+        )}
       </div>
 
       {payload && (
@@ -1238,7 +1321,7 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
             pendingChanges={pendingChanges}
             publishLabel={isEditMode ? { full: "Publicar para o aluno", short: "Publicar" } : { full: "Criar e publicar", short: "Criar e publicar" }}
             publishing={saving}
-            onPublish={() => save()}
+            onPublish={requestPublish}
             onActivate={() => setActive(true)}
             onDiscardDraft={isEditMode && hasDraft ? () => void discardDraft() : undefined}
           />
@@ -1514,11 +1597,33 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
           <CheckinFeedbackPanel
             studentId={studentId}
             studentName={studentName}
+            initialCheckinId={consultCheckinId}
             open={consultOpen}
-            onClose={() => setConsultOpen(false)}
+            onClose={() => { setConsultOpen(false); setConsultCheckinId(null); refreshPendingReplies(); }}
           />
         </Suspense>
       )}
+
+      <AlertDialog open={askFeedbackOpen} onOpenChange={setAskFeedbackOpen}>
+        <AlertDialogContent data-testid="ask-feedback-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Quer dar feedback ao aluno?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {studentName} tem {pendingCheckins.length > 1 ? `${pendingCheckins.length} check-ins` : "um check-in"} esperando resposta.
+              Publicar o protocolo já conta como resposta; se quiser, você também escreve o feedback logo depois.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <Button variant="outline" onClick={() => void publishThenFeedback(false)} data-testid="publish-only">
+              Só atualizar
+            </Button>
+            <AlertDialogAction onClick={() => void publishThenFeedback(true)} data-testid="publish-and-feedback">
+              Atualizar e dar feedback
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {payload && (
         <StudentProtocolPreview

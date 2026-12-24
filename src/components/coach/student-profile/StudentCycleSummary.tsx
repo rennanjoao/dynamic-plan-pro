@@ -127,7 +127,10 @@ export default function StudentCycleSummary({
             <p>Último enviado {waitingLabel(lastCheckin.submittedAt)} <span className="text-muted-foreground">({fmtLong(lastCheckin.submittedAt)})</span></p>
             {lastCheckin.answered ? (
               <p className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold">
-                <CheckCircle2 className="w-4 h-4" /> Respondido{lastCheckin.readByStudent ? " · aluna já viu" : " · aluna ainda não viu"}
+                <CheckCircle2 className="w-4 h-4" />
+                {lastCheckin.answeredByProtocol
+                  ? "Respondido pelo protocolo"
+                  : `Respondido${lastCheckin.readByStudent ? " · aluna já viu" : " · aluna ainda não viu"}`}
               </p>
             ) : (
               <div className="space-y-2">

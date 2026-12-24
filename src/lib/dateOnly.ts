@@ -41,3 +41,8 @@ export function isPastDue(dueDate: string | null | undefined, now: Date = new Da
   const due = parseDateOnly(dueDate);
   return !!due && due < startOfToday(now);
 }
+
+/** "28/12" a partir de "2026-12-28" (meio-dia evita cair no dia anterior pelo fuso). */
+export function dayMonthLabel(dayKey: string): string {
+  return new Date(`${dayKey}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}

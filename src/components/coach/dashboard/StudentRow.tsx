@@ -1,20 +1,23 @@
 import type { StudentStatus } from "@/hooks/useCoachStudents";
 import {
   ClipboardList, Dumbbell, History, Activity, X, MessageSquare, MoreVertical, MessageSquareReply,
-  ChevronRight, LineChart, UserRound, PersonStanding, PauseCircle, PlayCircle,
+  ChevronRight, LineChart, UserRound, PersonStanding, PauseCircle, PlayCircle, CalendarClock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { AlertBadge, ClinicalSignalBadge, InsightBadge, STATUS_TEXT, WeightTrendBadge } from "./dashboardUtils";
+import { dayMonthLabel } from "@/lib/dateOnly";
 import { Private, usePrivacyMode } from "@/components/coach/PrivacyMode";
 import { waitingLabel } from "@/lib/coachPending";
 import type { StudentProfileTab } from "./StudentProfileSheet";
 
 export function StudentRow({
-  student, onOpenProfile, onProtocol, onUnlink, onLatestFeedback, onTogglePause,
+  student, onOpenProfile, onProtocol, onUnlink, onLatestFeedback, onTogglePause, onSnooze,
 }: {
+  /** Abre a configuração para adiar o alerta de atraso. */
+  onSnooze?: (s: StudentStatus) => void;
   /** Pausa/retoma o aluno (fica no painel, fora do radar e sem análise de IA). */
   onTogglePause?: (s: StudentStatus) => void;
   student: StudentStatus;
@@ -36,9 +39,12 @@ export function StudentRow({
     if (student.awaitingFirstProtocol) return "Sem check-in — ver anamnese";
     const d = student.daysSinceLastFeedback;
     const prefix = student.lastFeedback ? "Último check-in" : "Protocolo aberto";
-    if (d <= 0) return `${prefix}: hoje`;
-    if (d === 1) return `${prefix}: ontem`;
-    return `${prefix}: há ${d} dias`;
+    const snooze = student.snoozedUntil
+      ? ` · alerta adiado até ${dayMonthLabel(student.snoozedUntil)}`
+      : "";
+    if (d <= 0) return `${prefix}: hoje${snooze}`;
+    if (d === 1) return `${prefix}: ontem${snooze}`;
+    return `${prefix}: há ${d} dias${snooze}`;
   })();
 
   const feedbackStatusClass = student.awaitingFirstProtocol || student.accessOnly
@@ -117,6 +123,7 @@ export function StudentRow({
               criticalDays={student.criticalDays}
               lastFeedback={student.lastFeedback}
               awaitingFirstProtocol={student.awaitingFirstProtocol}
+              snoozedUntil={student.snoozedUntil}
             />
           )}
           <ClinicalSignalBadge signal={student.clinicalSignal} />
@@ -132,7 +139,7 @@ export function StudentRow({
             type="button"
             onClick={() => onLatestFeedback(student)}
             className="text-xs flex items-center gap-1 mt-0.5 rounded px-1 -mx-1 font-semibold text-amber-700 dark:text-amber-400 hover:bg-accent"
-            title="Abrir o check-in que espera sua resposta"
+            title="Abrir o protocolo para responder o check-in"
           >
             <MessageSquareReply className="w-3 h-3" />
             {awaiting.count > 1 ? `${awaiting.count} check-ins esperando resposta` : "Check-in esperando resposta"} · {waitingLabel(awaiting.since)}
@@ -207,6 +214,11 @@ export function StudentRow({
               <ClipboardList className="w-4 h-4 mr-2" /> Anamnese
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {onSnooze && !paused && !student.accessOnly && (student.snoozedUntil || (student.alertLevel && student.alertLevel !== "ok")) && (
+              <DropdownMenuItem onSelect={() => onSnooze(student)} data-testid="row-snooze">
+                <CalendarClock className="w-4 h-4 mr-2" /> {student.snoozedUntil ? "Mudar o adiamento" : "Adiar alerta de atraso"}
+              </DropdownMenuItem>
+            )}
             {onTogglePause && (
               <DropdownMenuItem onSelect={() => onTogglePause(student)} data-testid="row-toggle-pause">
                 {paused

@@ -94,6 +94,17 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, processed: 0, sent: 0, reason: "no_active_students" });
     }
 
+    // Check-in adiado pelo coach não gera lembrete. Consulta própria: se a
+    // coluna ainda não existir no banco, os e-mails seguem como antes.
+    const { data: snoozed } = await admin
+      .from("coach_students")
+      .select("student_id, coach_id")
+      .eq("status", "active")
+      .gte("feedback_snoozed_until", today);
+    const snoozedLinks = new Set(
+      ((snoozed ?? []) as { student_id: string; coach_id: string | null }[]).map((r) => `${r.student_id}:${r.coach_id ?? ""}`),
+    );
+
     const studentIds = [...new Set((links as CoachStudentLink[]).map((l) => l.student_id))];
     const coachIds = [
       ...new Set((links as CoachStudentLink[]).map((l) => l.coach_id).filter(Boolean) as string[]),
@@ -166,6 +177,7 @@ Deno.serve(async (req: Request) => {
     for (const link of links as CoachStudentLink[]) {
       const sid = link.student_id;
       const key = linkKey(sid, link.coach_id);
+      if (snoozedLinks.has(key)) continue;
       const ciMs = lastCheckinMsByLink.get(key) ?? legacyCheckinMsByStudent.get(sid);
       const firstViewedMs = firstProtocolViewMsByLink.get(key);
       const referenceMs = ciMs ?? firstViewedMs;
