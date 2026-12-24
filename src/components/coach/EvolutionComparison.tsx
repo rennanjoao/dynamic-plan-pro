@@ -21,7 +21,8 @@ import { estimateBF } from "@/lib/bfEstimate";
 import CheckinPayloadAnswers from "@/components/coach/CheckinPayloadAnswers";
 import { PrivateImg } from "@/components/coach/PrivacyMode";
 import { formatDatePtBR } from "@/lib/formatDate";
-import { PenLine, AlertTriangle } from "lucide-react";
+import { PenLine, AlertTriangle, MonitorPlay } from "lucide-react";
+import { enterPresentationFullscreen } from "@/components/coach/presentation/fullscreen";
 import { PhotoAnnotationEditor, AnnotationOverlay, type AnnotationTarget } from "@/components/coach/PhotoAnnotationEditor";
 import { usePhotoAnnotations, annotationKey } from "@/hooks/usePhotoAnnotations";
 import { DEGREE_LABEL, extractReportedAttention, resolveCheckinPhotos, type PhotoPose, type ReportedAttention } from "@/lib/photoAnnotations";
@@ -30,6 +31,11 @@ const sourceOf = (p: { id: string; kind: "anamnese" | "checkin" }) => ({
   kind: p.kind === "anamnese" ? ("anamnesis" as const) : ("checkin" as const),
   id: p.id.replace(/^(anam|ci)-/, ""),
 });
+
+const presentationKey = (p: { id: string; kind: "anamnese" | "checkin" }) => {
+  const s = sourceOf(p);
+  return `${s.kind}:${s.id}`;
+};
 
 const POSE_KEYS = ["frente", "lateral_dir", "lateral_esq", "costas"] as const;
 const POSE_LABEL: Record<string, string> = {
@@ -57,6 +63,7 @@ function fmt(iso: string) {
 }
 
 const AnamnesisViewerLazy = lazyWithRetry(() => import("@/components/anamnesis/AnamnesisViewer"));
+const PhotoPresentationLazy = lazyWithRetry(() => import("@/components/coach/presentation/PhotoPresentation"));
 
 export default function EvolutionComparison({
   studentId, studentName, goal,
@@ -66,6 +73,7 @@ export default function EvolutionComparison({
   const [leftId, setLeftId] = useState<string>("");
   const [rightId, setRightId] = useState<string>("");
   const [anamneseOnly, setAnamneseOnly] = useState(false);
+  const [presenting, setPresenting] = useState(false);
   const [feedbackOnlyId, setFeedbackOnlyId] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ target: AnnotationTarget; siblings: AnnotationTarget[]; mode: "view" | "edit" } | null>(null);
   const [naturalSizes, setNaturalSizes] = useState<Record<string, { w: number; h: number }>>({});
@@ -308,6 +316,9 @@ export default function EvolutionComparison({
     <div className="space-y-4">
       {/* Controles topo */}
       <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" className="h-8 text-xs" onClick={() => { enterPresentationFullscreen(); setPresenting(true); }}>
+          <MonitorPlay className="w-3.5 h-3.5 mr-1.5" /> Apresentar em tela cheia
+        </Button>
         <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setAnamneseOnly(true)}>
           <FileText className="w-3.5 h-3.5 mr-1.5" /> Ver Anamnese Completa
         </Button>
@@ -516,6 +527,17 @@ export default function EvolutionComparison({
 
       {viewerEl}
 
+      {presenting && (
+        <Suspense fallback={null}>
+          <PhotoPresentationLazy
+            onClose={() => setPresenting(false)}
+            studentId={studentId}
+            studentName={studentName}
+            currentKey={presentationKey(right)}
+            previousKey={presentationKey(left)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

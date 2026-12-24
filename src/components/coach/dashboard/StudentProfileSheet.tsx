@@ -224,7 +224,7 @@ export function StudentProfileSheet({
             <TabsContent value="postura" className="mt-0">
               {tab === "postura" && (
                 <Suspense fallback={<Spinner />}>
-                  <PostureQuickTabLazy studentId={student.id} />
+                  <PostureQuickTabLazy studentId={student.id} studentName={student.name} />
                 </Suspense>
               )}
             </TabsContent>

@@ -28,7 +28,8 @@ import { Button } from "@/components/ui/button";
 import {
   Collapsible, CollapsibleContent, CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Loader2, Send, ChevronDown, ChevronUp, Sparkles, Pencil, History, ClipboardList, SkipForward, MessageSquareReply, PersonStanding } from "lucide-react";
+import { Loader2, Send, ChevronDown, ChevronUp, Sparkles, Pencil, History, ClipboardList, SkipForward, MessageSquareReply, PersonStanding, MonitorPlay } from "lucide-react";
+import { enterPresentationFullscreen } from "@/components/coach/presentation/fullscreen";
 import { toast } from "sonner";
 import {
   CHECKIN_SECTIONS, CHECKIN_METRICS, CHECKIN_HIGHLIGHT_KEYS,
@@ -46,6 +47,7 @@ import CheckinPhotoCompare from "@/components/coach/CheckinPhotoCompare";
 import CheckinTriageBar from "@/components/coach/CheckinTriageBar";
 import { answerText, buildCheckinTriage, TRIAGE_TEXT_FIELDS, type TriageFeelRow } from "@/lib/checkinTriage";
 const PostureQuickDialogLazy = lazyWithRetry(() => import("@/components/coach/posture/PostureQuickDialog"));
+const PhotoPresentationLazy = lazyWithRetry(() => import("@/components/coach/presentation/PhotoPresentation"));
 import { cn } from "@/lib/utils";
 import { hasCoachFeedback, pickCheckinToOpen, unansweredSinceLastReply, waitingLabel } from "@/lib/coachPending";
 import { fetchHandledAt } from "@/lib/coachCheckinMarks";
@@ -116,6 +118,7 @@ export default function CheckinFeedbackPanel(props: Props) {
   const [fullEditorOpen, setFullEditorOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [postureOpen, setPostureOpen] = useState(false);
+  const [presenting, setPresenting] = useState(false);
   const [allCheckins, setAllCheckins] = useState<{ id: string; submitted_at: string; coach_feedback: string | null }[]>([]);
   // Última vez que o coach publicou o protocolo deste aluno: publicar depois do check-in conta como resposta.
   const [handledAt, setHandledAt] = useState<string | null>(null);
@@ -499,6 +502,17 @@ export default function CheckinFeedbackPanel(props: Props) {
                 {Object.keys(currentPhotos).length > 0 && studentId && (
                   <Button
                     type="button"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => { enterPresentationFullscreen(); setPresenting(true); }}
+                    data-testid="open-presentation"
+                  >
+                    <MonitorPlay className="w-4 h-4 mr-1.5" /> Apresentar em tela cheia
+                  </Button>
+                )}
+                {Object.keys(currentPhotos).length > 0 && studentId && (
+                  <Button
+                    type="button"
                     variant="outline"
                     size="sm"
                     className="w-full"
@@ -784,6 +798,18 @@ export default function CheckinFeedbackPanel(props: Props) {
               onClose={() => setPostureOpen(false)}
               studentId={studentId}
               source={{ kind: "checkin", id: ci.id, date: ci.submitted_at, photos: currentPhotos }}
+            />
+          </Suspense>
+        )}
+
+        {studentId && ci && presenting && (
+          <Suspense fallback={null}>
+            <PhotoPresentationLazy
+              onClose={() => setPresenting(false)}
+              studentId={studentId}
+              studentName={studentName}
+              currentKey={`checkin:${ci.id}`}
+              previousKey={previous ? `checkin:${previous.id}` : null}
             />
           </Suspense>
         )}
