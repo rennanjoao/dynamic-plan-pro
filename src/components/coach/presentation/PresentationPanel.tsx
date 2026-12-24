@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
 
 export interface Guides { vertical: boolean; horizontal: boolean }
 
+/** Ponto sugerido, já com o número que aparece na lista. */
+export interface PanelMarker { id: string; number: number; label: string; at: Pt; strong: boolean; accepted: boolean }
+
 interface Props {
   photo?: string;
   alt: string;
@@ -17,8 +20,10 @@ interface Props {
   shapes: Shape[];
   guides: Guides;
   guideAt: Pt;
+  markers?: PanelMarker[];
   onAdd: (shape: Omit<Shape, "id">) => void;
   onMoveGuide: (at: Pt) => void;
+  onMoveMarker?: (id: string, at: Pt) => void;
 }
 
 const MIN_DRAG_PX = 6;
@@ -51,8 +56,32 @@ function ShapeMark({ shape, w, h }: { shape: Omit<Shape, "id">; w: number; h: nu
   );
 }
 
+function MarkerMark({ marker, w, h }: { marker: PanelMarker; w: number; h: number }) {
+  const x = marker.at.x * w;
+  const y = marker.at.y * h;
+  const tone = marker.strong ? "#f87171" : "#fbbf24";
+  const r = w < 160 ? 8 : 12; // foto pequena (celular): marca menor
+  // O nome vai para o lado com mais espaço; sem espaço, vai sem o trecho entre
+  // parênteses e, em último caso, fica só o número (a lista tem o nome).
+  const toLeft = x > w - x;
+  const room = toLeft ? x : w - x;
+  const name = [marker.label, marker.label.replace(/\s*\(.*\)/, "")].find((t) => t.length * 7 + 17 <= room);
+  return (
+    <g data-testid="photo-marker" data-accepted={marker.accepted}>
+      <circle cx={x} cy={y} r={r} fill={marker.accepted ? tone : "rgba(0,0,0,0.6)"} stroke={marker.accepted ? "#000" : tone} strokeWidth={2} strokeDasharray={marker.accepted ? undefined : "4 3"} />
+      <text x={x} y={y + r / 3} textAnchor="middle" fontSize={r} fontWeight={700} fill={marker.accepted ? "#000" : "#fff"}>{marker.number}</text>
+      {marker.accepted && name && (
+        <text x={toLeft ? x - 17 : x + 17} y={y + 4} textAnchor={toLeft ? "end" : "start"} fontSize={12} fontWeight={700} fill="#fff" stroke="#000" strokeWidth={4} paintOrder="stroke">
+          {name}
+        </text>
+      )}
+      <circle data-marker={marker.id} cx={x} cy={y} r={r + 5} fill="transparent" className="cursor-move" />
+    </g>
+  );
+}
+
 export default function PresentationPanel({
-  photo, alt, blurred, tool, color, shapes, guides, guideAt, onAdd, onMoveGuide,
+  photo, alt, blurred, tool, color, shapes, guides, guideAt, markers = [], onAdd, onMoveGuide, onMoveMarker,
 }: Props) {
   const url = useMediaUrl(photo);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -61,7 +90,7 @@ export default function PresentationPanel({
   const [failed, setFailed] = useState("");
   const [draft, setDraft] = useState<Omit<Shape, "id"> | null>(null);
   // Gesto em andamento (um ponteiro por vez: a palma da mão não vira risco).
-  const gesture = useRef<{ pointer: number; guide?: "vertical" | "horizontal"; shape?: Omit<Shape, "id"> } | null>(null);
+  const gesture = useRef<{ pointer: number; guide?: "vertical" | "horizontal"; marker?: string; shape?: Omit<Shape, "id"> } | null>(null);
 
   useEffect(() => {
     const el = areaRef.current;
@@ -88,6 +117,11 @@ export default function PresentationPanel({
       gesture.current = { pointer: e.pointerId, guide };
       return;
     }
+    const marker = (e.target as Element).getAttribute("data-marker");
+    if (marker) {
+      gesture.current = { pointer: e.pointerId, marker };
+      return;
+    }
     const p = pointAt(e, svg);
     const shape = { tool, color, points: tool === "pen" ? [p] : [p, p] };
     gesture.current = { pointer: e.pointerId, shape };
@@ -100,6 +134,10 @@ export default function PresentationPanel({
     const p = pointAt(e, e.currentTarget);
     if (g.guide) {
       onMoveGuide(g.guide === "vertical" ? { ...guideAt, x: p.x } : { ...guideAt, y: p.y });
+      return;
+    }
+    if (g.marker) {
+      onMoveMarker?.(g.marker, p);
       return;
     }
     if (!g.shape) return;
@@ -166,6 +204,7 @@ export default function PresentationPanel({
               )}
               {shapes.map((s) => <ShapeMark key={s.id} shape={s} w={box.w} h={box.h} />)}
               {draft && <ShapeMark shape={draft} w={box.w} h={box.h} />}
+              {markers.map((m) => <MarkerMark key={m.id} marker={m} w={box.w} h={box.h} />)}
             </svg>
           )}
         </div>

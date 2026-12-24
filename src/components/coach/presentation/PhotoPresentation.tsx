@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
-  ArrowUpRight, Circle, Eraser, Loader2, Maximize, Minimize, Minus, MoveHorizontal, MoveVertical, PenLine, Undo2, X,
+  ArrowUpRight, Circle, Eraser, Loader2, Maximize, Minimize, Minus, MoveHorizontal, MoveVertical, PenLine, Sparkles, Undo2, X,
 } from "lucide-react";
 import { usePostureSources } from "@/hooks/usePostureQuickChecks";
 import { usePrivacyMode } from "@/components/coach/PrivacyMode";
@@ -18,6 +18,8 @@ import {
 } from "@/lib/presentation";
 import { exitPresentationFullscreen, togglePresentationFullscreen } from "./fullscreen";
 import PresentationPanel, { type Guides } from "./PresentationPanel";
+import PostureReview from "./PostureReview";
+import { usePostureMarkers } from "./usePostureMarkers";
 import { cn } from "@/lib/utils";
 
 export interface PhotoPresentationProps {
@@ -119,6 +121,20 @@ export default function PhotoPresentation({
     setPreset(null);
   };
 
+  const [reviewing, setReviewing] = useState(false);
+  const posture = usePostureMarkers((data ?? []).find((s) => sourceKey(s) === current), reviewing);
+  const toggleReview = () => {
+    if (!reviewing) setPreset("atuais"); // os pontos são das fotos atuais
+    setReviewing((v) => !v);
+  };
+  // Lista aberta: sugestões e aceitos, com os números da lista.
+  // Fechada (gravando): só os aceitos, numerados em sequência.
+  const shown = posture.markers.filter((m) => reviewing || m.accepted);
+  const markersFor = (key: string) =>
+    shown
+      .map((m, i) => ({ id: m.id, number: i + 1, label: m.label, at: m.at, strong: m.grade === "marked", accepted: m.accepted, photo: m.photo }))
+      .filter((m) => m.photo === key);
+
   const title = privacy ? "Aluno" : firstName(studentName);
 
   return (
@@ -162,7 +178,7 @@ export default function PhotoPresentation({
               </div>
             )}
             {sources.length > 1 && (
-              <label className="flex items-center gap-1.5 text-[11px] text-white/60">
+              <label className={cn("flex items-center gap-1.5 text-[11px] text-white/60", reviewing && "hidden lg:flex")}>
                 Anterior
                 <select
                   aria-label="Envio anterior"
@@ -180,6 +196,9 @@ export default function PhotoPresentation({
                 </select>
               </label>
             )}
+            <button type="button" aria-pressed={reviewing} disabled={sources.length === 0} onClick={toggleReview} className={cn(btn, "h-8 border border-white/20", reviewing ? active : idle)}>
+              <Sparkles className="w-4 h-4" /> O que verificar
+            </button>
             <div className="ml-auto flex items-center gap-1">
               <div role="group" aria-label="Quantidade de fotos" className="flex items-center gap-1">
                 {([1, 2, 4] as const).map((n) => (
@@ -197,7 +216,8 @@ export default function PhotoPresentation({
             </div>
           </header>
 
-          <main className="flex-1 min-h-0 px-2">
+          <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
+          <main className="flex-1 min-h-0 min-w-0 px-2">
             {isLoading ? (
               <div className="h-full flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-white/60" /></div>
             ) : sources.length === 0 ? (
@@ -211,7 +231,9 @@ export default function PhotoPresentation({
                   const key = photoKey(panel);
                   return (
                     <section key={i} data-testid="presentation-panel" data-photo={key} className="flex min-h-0 min-w-0 flex-col gap-1">
-                      <div className="flex flex-col items-center justify-center gap-1 sm:flex-row">
+                      {/* Celular com a lista aberta: os seletores dão lugar às fotos. */}
+                      {reviewing && <p className="text-center text-[11px] text-white/60 sm:hidden">{POSE_NAME[panel.pose]}</p>}
+                      <div className={cn("flex flex-col items-center justify-center gap-1 sm:flex-row", reviewing && "hidden sm:flex")}>
                         <select aria-label={`Data da foto ${i + 1}`} className={select} value={panel.source} onChange={(e) => editPanel(i, { source: e.target.value })}>
                           {sources.map((s) => (
                             <option key={sourceKey(s)} value={sourceKey(s)}>{day(s.date)}{s.kind === "anamnesis" ? " · início" : ""}</option>
@@ -231,6 +253,8 @@ export default function PhotoPresentation({
                         shapes={shapes[key] ?? []}
                         guides={guides}
                         guideAt={guideAt[key] ?? CENTER}
+                        markers={markersFor(key)}
+                        onMoveMarker={posture.move}
                         onAdd={(s) => addShape(key, s)}
                         onMoveGuide={(at) => setGuideAt((m) => ({ ...m, [key]: at }))}
                       />
@@ -240,8 +264,24 @@ export default function PhotoPresentation({
               </div>
             )}
           </main>
+          {reviewing && (
+            <PostureReview
+              markers={posture.markers}
+              searching={posture.searching}
+              detectorFailed={posture.detectorFailed}
+              notFound={posture.notFound}
+              canAskAi={posture.canAskAi}
+              askingAi={posture.askingAi}
+              onAskAi={posture.askAi}
+              onAccept={posture.accept}
+              onRemove={posture.remove}
+              onAdd={posture.add}
+              onClose={() => setReviewing(false)}
+            />
+          )}
+          </div>
 
-          <footer role="toolbar" aria-label="Desenho" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-2 py-2">
+          <footer role="toolbar" aria-label="Desenho" className={cn("flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-2 py-2", reviewing && "hidden lg:flex")}>
             <div className="flex items-center gap-1">
               {TOOLS.map(({ tool: t, label, icon: Icon }) => (
                 <button key={t} type="button" aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)} className={cn(btn, tool === t ? active : idle)}>

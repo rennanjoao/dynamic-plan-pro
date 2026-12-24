@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import PhotoPresentation from "../PhotoPresentation";
 
 const photos = (tag: string) => ({
@@ -7,7 +7,19 @@ const photos = (tag: string) => ({
   lateral_dir: `https://x/${tag}-d.jpg`, lateral_esq: `https://x/${tag}-e.jpg`,
 });
 
+// Ombro da direita da imagem mais alto: de frente, é o esquerdo do aluno.
+const body = vi.hoisted(() => {
+  const landmarks = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0 }));
+  const set = (i: number, x: number, y: number) => { landmarks[i] = { x, y, visibility: 1 }; };
+  set(11, 0.65, 0.22); set(12, 0.35, 0.26);
+  return { landmarks, width: 1000, height: 1000 };
+});
+const detectBody = vi.hoisted(() => vi.fn(async (url: string) => (url.endsWith("-f.jpg") ? body : null)));
+vi.mock("@/lib/poseDetector", () => ({ detectBody }));
+
 vi.mock("@/hooks/usePostureQuickChecks", () => ({
+  usePostureAiSuggestion: () => ({ isLoading: false, data: { suggestion: null, unavailable: false } }),
+  useRequestPostureAi: () => ({ isPending: false, mutate: () => {} }),
   usePostureSources: () => ({
     isLoading: false,
     isError: false,
@@ -56,5 +68,18 @@ describe("PhotoPresentation", () => {
     expect(onClose).toHaveBeenCalled();
     view.unmount();
     expect(document.body.classList.contains("presentation-open")).toBe(false);
+  });
+
+  it("sugestões: nada roda antes de pedir, e só o aceito fica na tela", async () => {
+    open();
+    expect(detectBody).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "O que verificar" }));
+    const item = await screen.findByTestId("review-item");
+    expect(item.textContent).toMatch(/ombro esquerdo/);
+    await waitFor(() => expect(detectBody).toHaveBeenCalledTimes(4));
+    expect(await screen.findByText(/Não achei o corpo em: costas/)).toBeTruthy();
+    fireEvent.click(within(item).getByRole("button", { name: "Aceitar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fechar a lista" }));
+    expect(screen.queryByTestId("review-item")).toBeNull();
   });
 });
