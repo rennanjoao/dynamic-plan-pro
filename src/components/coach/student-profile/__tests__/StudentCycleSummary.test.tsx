@@ -35,11 +35,6 @@ function base(): CycleSummaryData {
       createdAt: daysAgo(21), updatedAt: daysAgo(21), firstViewedAt: daysAgo(8),
     },
     sessions: [],
-    meals: [
-      { date: ymd(1), meal_index: 0, checked: true },
-      { date: ymd(1), meal_index: 1, checked: true },
-      { date: ymd(2), meal_index: 0, checked: true },
-    ],
     lastCheckin: { id: "c1", submittedAt: daysAgo(2), answered: false, readByStudent: false },
     notes: [{ sessionId: "x", date: daysAgo(3), workoutLabel: "Treino A", note: "Senti o joelho" }],
     feel: [
@@ -86,10 +81,9 @@ describe("Resumo do ciclo (ficha do aluno)", () => {
     expect(screen.getByTestId("summary-checkin")).toHaveTextContent("Respondido · aluna já viu");
   });
 
-  it("refeições marcadas e recados da aluna aparecem", () => {
+  it("recados da aluna aparecem (marcação de refeições não existe mais)", () => {
     renderIt();
-    expect(screen.getByTestId("summary-diet")).toHaveTextContent("2 dos últimos 7 dias");
-    expect(screen.getByTestId("summary-diet")).toHaveTextContent("o plano tem 4");
+    expect(screen.queryByTestId("summary-diet")).toBeNull();
     expect(screen.getByTestId("summary-notes")).toHaveTextContent("Senti o joelho");
   });
 

@@ -121,49 +121,6 @@ export function adherenceTotals(weeks: WeekAdherence[]): { done: number; planned
   return { done, planned, pct: planned > 0 ? Math.round((done / planned) * 100) : null };
 }
 
-export interface MealCheckLite {
-  date: string; // YYYY-MM-DD
-  meal_index: number;
-  checked: boolean;
-}
-
-/** Refeições do plano num dia de treino (as de descanso não somam). */
-export function plannedMealsPerDay(payload: AnyPayload): number {
-  const meals: unknown[] = Array.isArray(payload?.meals) ? payload!.meals : [];
-  return meals.filter((m) => (m as { day_type?: string })?.day_type !== "rest").length;
-}
-
-export interface MealAdherence {
-  /** Dias (dos últimos `days`) com pelo menos uma refeição marcada. */
-  daysWithChecks: number;
-  days: number;
-  /** Média de refeições marcadas por dia, considerando todos os `days`. */
-  avgPerDay: number;
-}
-
-/**
- * Refeições marcadas nos últimos `days` dias COMPLETOS (até ontem; hoje ainda
- * está em andamento e puxaria a média para baixo de manhã).
- */
-export function mealAdherence(rows: MealCheckLite[], days = 7, now: Date = new Date()): MealAdherence {
-  const keys = new Set<string>();
-  for (let i = 1; i <= days; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    keys.add(dayKeyLocal(d));
-  }
-  const perDay = new Map<string, number>();
-  for (const r of rows) {
-    if (!r.checked || !keys.has(r.date)) continue;
-    perDay.set(r.date, (perDay.get(r.date) ?? 0) + 1);
-  }
-  const total = [...perDay.values()].reduce((a, b) => a + b, 0);
-  return {
-    daysWithChecks: perDay.size,
-    days,
-    avgPerDay: Math.round((total / days) * 10) / 10,
-  };
-}
-
 /** Semanas inteiras desde uma data (0 = esta semana). */
 export function weeksSince(iso: string | null | undefined, now: Date = new Date()): number | null {
   if (!iso) return null;

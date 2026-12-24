@@ -103,7 +103,7 @@ serve(async (req) => {
       });
     }
 
-    const [{ data: protocolo }, { data: checkins }, { data: anamnese }, { data: insight }, { data: fotoAnalise }, { data: mealCheckins }] = await Promise.all([
+    const [{ data: protocolo }, { data: checkins }, { data: anamnese }, { data: insight }, { data: fotoAnalise }] = await Promise.all([
       adminClient
         .from("protocols")
         .select("id, payload, name, coach_id")
@@ -127,11 +127,6 @@ serve(async (req) => {
         .maybeSingle(),
       adminClient.from("checkin_ai_insights").select("summary").eq("check_in_id", checkInId).maybeSingle(),
       adminClient.from("checkin_photo_analysis").select("tags").eq("check_in_id", checkInId).maybeSingle(),
-      adminClient
-        .from("meal_checkins")
-        .select("meal_index, checked, date")
-        .eq("student_id", studentId)
-        .gte("date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10)),
     ]);
     if (!protocolo) throw new Error("Protocolo ativo não encontrado");
     const protocolId = protocolo.id as string;
@@ -198,19 +193,11 @@ serve(async (req) => {
       }),
     }));
 
-    // Refeições do protocolo ativo + adesão real por refeição (14 dias).
+    // Refeições do protocolo ativo.
     const meals = (payload.meals as Array<Record<string, unknown>>) || [];
-    const adesaoPorIndice: Record<number, { marcadas: number; total: number }> = {};
-    for (const mc of (mealCheckins ?? [])) {
-      const i = Number(mc.meal_index);
-      (adesaoPorIndice[i] ??= { marcadas: 0, total: 0 });
-      adesaoPorIndice[i].total++;
-      if (mc.checked) adesaoPorIndice[i].marcadas++;
-    }
     const opcoesValidas = new Map<string, { refeicaoIndex: number; optionKey: string }>();
     const itensValidos = new Set<string>();
     const dietaAtual = meals.map((m, i) => {
-      const ad = adesaoPorIndice[i];
       const opts = ((m.options as Array<Record<string, unknown>>) || []).map((o) => {
         const key = mealOptionKey(o);
         opcoesValidas.set(`${i}|${key}`, { refeicaoIndex: i, optionKey: key });
@@ -233,7 +220,6 @@ serve(async (req) => {
         refeicaoIndex: i,
         nome: m.name ?? m.label ?? `Refeição ${i + 1}`,
         horario: m.time ?? null,
-        adesao14d: ad ? `${Math.round((ad.marcadas / Math.max(1, ad.total)) * 100)}% (${ad.marcadas}/${ad.total})` : "sem registro",
         opcoes: opts,
       };
     });
@@ -274,7 +260,7 @@ Regras:
 - Máximo ${MAX_SUGESTOES} sugestões no total, só as mais relevantes.
 - categoria "treino": exercicioId TEM que ser um dos ids em treinoAtual — nunca invente id.
 - categoria "refeicao": refeicaoIndex e optionKey TÊM que existir em dietaAtual — nunca invente.
-  Prefira ajustes cirúrgicos em refeições com adesão baixa, no lugar de mexer nos macros globais.
+  Prefira ajustes cirúrgicos na refeição em que o check-in relata dificuldade, no lugar de mexer nos macros globais.
 - Quando decidir que o ciclo precisa de mais ou menos kcal/proteína/carboidrato/gordura e
   isso puder ser resolvido mudando a quantidade de UM item que já existe em dietaAtual,
   use categoria "refeicao", campo "quantidade", e é OBRIGATÓRIO incluir "itemRef" apontando
@@ -292,7 +278,7 @@ Regras:
   a diferença proposta na meta — explique no "motivo" quanto cada ajuste representa
   (ex: "+50 kcal: arroz 100g -> 120g").
 - MENOR INTERVENÇÃO POSSÍVEL: escolha o menor número de refeições capaz de fechar a
-  diferença (de preferência UMA, normalmente a de maior adesão ou a mais próxima do
+  diferença (de preferência UMA, normalmente a mais fácil de ajustar ou a mais próxima do
   treino). Não redistribua a dieta inteira, não recrie refeições, não remova alimentos,
   não mude horários sem motivo e não altere refeições que não precisam mudar.
 - EQUIVALÊNCIAS SINCRONIZADAS: quando ajustar um item de uma refeição, ajuste

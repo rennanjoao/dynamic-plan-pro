@@ -5,7 +5,6 @@ import userEvent from "@testing-library/user-event";
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: "aluna-1" } } } }) } },
 }));
-vi.mock("@/hooks/useMealCheckins", () => ({ useMealCheckins: () => ({ checked: {}, toggle: vi.fn() }) }));
 const busy = vi.hoisted(() => ({ value: undefined as unknown }));
 vi.mock("@/hooks/useBusyWeek", () => ({ useStudentBusyWeek: () => ({ data: busy.value }) }));
 
@@ -103,13 +102,6 @@ describe("Dieta — 'Hoje não vou treinar'", () => {
     render(<StructuredMealsViewer payload={payload(true)} />);
     await screen.findByRole("button", { name: "Hoje não vou treinar" });
     expect(screen.queryByTestId("water-target")).toBeNull();
-  });
-
-  it("marcar refeição tem área de toque de 44px", async () => {
-    render(<StructuredMealsViewer payload={payload(true)} />);
-    const box = (await screen.findAllByRole("checkbox"))[0];
-    expect(box.className).toContain("w-11");
-    expect(box.className).toContain("h-11");
   });
 
   describe("Semana Corrida", () => {

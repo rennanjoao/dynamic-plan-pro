@@ -3,7 +3,7 @@ import {
   awaitingReplyByStudent, pickCheckinToOpen, unansweredSinceLastReply, waitingLabel,
 } from "@/lib/coachPending";
 import {
-  adherenceTotals, currentPeriodizationWeekNumber, mealAdherence, plannedMealsPerDay,
+  adherenceTotals, currentPeriodizationWeekNumber, 
   plannedSessionsPerWeek, startOfWeekMonday, weeklyTrainingAdherence, weeksSince,
 } from "@/lib/coachCycleSummary";
 import { countPresent, deviationTrend, sanitizeFindings, type PostureQuickCheck } from "@/lib/postureQuick";
@@ -154,23 +154,6 @@ describe("resumo do ciclo — treinos previstos e adesão real", () => {
     expect(startOfWeekMonday(new Date(2026, 10, 22, 10)).getDate()).toBe(16);
     expect(startOfWeekMonday(new Date(2026, 10, 16, 0, 1)).getDate()).toBe(16);
     expect(startOfWeekMonday(new Date(2026, 10, 23, 10)).getDate()).toBe(23);
-  });
-
-  it("refeições: dias com marcação nos últimos 7 dias completos (hoje não entra) e média", () => {
-    const now = new Date(2026, 10, 19, 9);
-    const rows = [
-      { date: "2026-11-18", meal_index: 0, checked: true },
-      { date: "2026-11-18", meal_index: 1, checked: true },
-      { date: "2026-11-17", meal_index: 0, checked: true },
-      { date: "2026-11-17", meal_index: 1, checked: false },
-      { date: "2026-11-19", meal_index: 0, checked: true }, // hoje
-      { date: "2026-11-10", meal_index: 0, checked: true }, // fora da janela
-    ];
-    expect(mealAdherence(rows, 7, now)).toEqual({ daysWithChecks: 2, days: 7, avgPerDay: 0.4 });
-  });
-
-  it("refeições do plano = as de dia de treino (versão descanso não soma)", () => {
-    expect(plannedMealsPerDay({ meals: [{ day_type: "all" }, { day_type: "training" }, { day_type: "rest" }, {}] })).toBe(3);
   });
 
   it("semana da periodização segue a mesma regra da tela da aluna (loop pelo calendário)", () => {

@@ -2,16 +2,16 @@
  * Aba "Resumo" da ficha do aluno: como está indo o protocolo atual, num
  * relance. Responde as perguntas que antes exigiam abrir 4 telas:
  * há quanto tempo está publicado, em que semana da periodização a aluna
- * está, se está treinando o previsto, se marca as refeições, se o último
+ * está, se está treinando o previsto, se o último
  * check-in já foi respondido e o que ela deixou de recado nos treinos.
  */
 import { useMemo } from "react";
-import { Loader2, Dumbbell, UtensilsCrossed, MessageSquareReply, CalendarDays, CheckCircle2, StickyNote, Eye, Target, AlertTriangle } from "lucide-react";
+import { Loader2, Dumbbell, MessageSquareReply, CalendarDays, CheckCircle2, StickyNote, Eye, Target, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useStudentCycleSummary } from "@/hooks/useStudentCycleSummary";
 import {
-  adherenceTotals, currentPeriodizationWeekNumber, mealAdherence, plannedMealsPerDay,
+  adherenceTotals, currentPeriodizationWeekNumber, 
   plannedSessionsPerWeek, weeklyTrainingAdherence, weeksSince,
 } from "@/lib/coachCycleSummary";
 import { waitingLabel } from "@/lib/coachPending";
@@ -61,8 +61,6 @@ export default function StudentCycleSummary({
       totals,
       current,
       perWeek: currentPeriodizationWeekNumber(payload, data.protocol?.firstViewedAt),
-      meals: mealAdherence(data.meals, 7),
-      mealsPlanned: plannedMealsPerDay(payload),
       publishedWeeks: weeksSince(data.protocol?.createdAt),
       feel: data.feel ? summarizeFeel(data.feel).slice(0, 6) : null,
     };
@@ -191,20 +189,6 @@ export default function StudentCycleSummary({
             <p className="text-[11px] text-muted-foreground">
               Previsto: {view.planned} treino{view.planned === 1 ? "" : "s"} por semana
               {data.busyWeek ? ` (${data.busyWeek.sessionsPerWeek} nas semanas em que ela usou a Semana Corrida — marcadas "SC")` : ""}. Conta só treino registrado no app.
-            </p>
-          </div>
-        )}
-      </Card>
-
-      <Card icon={<UtensilsCrossed className="w-3.5 h-3.5" />} title="Dieta (refeições marcadas)" testId="summary-diet">
-        {view.meals.daysWithChecks === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhuma refeição marcada nos últimos 7 dias.</p>
-        ) : (
-          <div className="space-y-1 text-sm">
-            <p>Marcou refeições em <strong>{view.meals.daysWithChecks} dos últimos 7 dias</strong></p>
-            <p>
-              Média de <strong>{view.meals.avgPerDay.toLocaleString("pt-BR")}</strong> por dia
-              {view.mealsPlanned > 0 && <span className="text-muted-foreground"> (o plano tem {view.mealsPlanned})</span>}
             </p>
           </div>
         )}
