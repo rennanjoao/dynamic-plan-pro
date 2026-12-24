@@ -5,7 +5,7 @@
  *   GROQ_VISION_MODEL  — fotos (se vazio, usa GROQ_MODEL e depois o padrão)
  */
 import { groqRequest, type ChatBody } from "./groqLogic.ts";
-export { groqErrorMessage, stripThinking, DEFAULT_MODEL } from "./groqLogic.ts";
+export { groqErrorMessage, stripThinking, jsonSlice, DEFAULT_MODEL } from "./groqLogic.ts";
 
 export function groqChat(opts: { apiKey: string; body: ChatBody; vision?: boolean; label?: string }) {
   const envModel = opts.vision

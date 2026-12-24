@@ -50,8 +50,7 @@ async function fetchAthleteContext() {
         .from("coach_students")
         .select("student_id")
         .eq("coach_id", uid)
-        .eq("status", "active")
-        .limit(8),
+        .eq("status", "active"),
       supabase
         .from("protocols")
         .select("name, updated_at")
@@ -64,11 +63,13 @@ async function fetchAthleteContext() {
     if (linksRes.error) console.error("[AI context] coach_students:", linksRes.error.message);
     if (templatesRes.error) console.error("[AI context] protocols:", templatesRes.error.message);
 
-    const studentIds = (linksRes.data ?? []).map((l) => l.student_id);
+    // Todos os ativos entram na lista de nomes a esconder; a IA recebe só 8.
+    const allStudentIds = (linksRes.data ?? []).map((l) => l.student_id);
+    const studentIds = allStudentIds.slice(0, 8);
 
     const [profilesRes, plansRes, checkinsRes] = await Promise.all([
-      studentIds.length
-        ? supabase.from("profiles").select("user_id, full_name").in("user_id", studentIds)
+      allStudentIds.length
+        ? supabase.from("profiles").select("user_id, full_name").in("user_id", allStudentIds)
         : Promise.resolve({ data: [], error: null }),
       studentIds.length
         ? supabase.from("coach_plans").select("student_id, goal, calories").in("student_id", studentIds)
@@ -113,10 +114,12 @@ async function fetchAthleteContext() {
 
     return {
       name: profileRes.data?.full_name,
+      // Fica no aparelho: serve para trocar nomes por códigos antes de enviar.
+      privateNames: [...queueNameById.values()].filter((n): n is string => !!n),
       isCoach: true,
       ...getCurrentDateContext(),
       coachContext: {
-        totalStudents: studentIds.length,
+        totalStudents: allStudentIds.length,
         students: studentIds.map((sid) => ({
           name: nameById.get(sid),
           goal: planById.get(sid)?.goal,

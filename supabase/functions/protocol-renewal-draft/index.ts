@@ -3,7 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { hasAestheticTags } from "../_shared/photoAnalysisLogic.ts";
-import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
+import { groqChat, groqErrorMessage, jsonSlice } from "../_shared/groq.ts";
+import { redactForAI } from "../_shared/aiPrivacy.ts";
 
 const TREINO_CAMPOS = ["sets", "reps", "cadence", "rest"] as const;
 const DIETA_CAMPOS = ["calories", "protein", "carbs", "fat", "water"] as const;
@@ -313,7 +314,7 @@ Regras:
       treinoAtual: resumoTreino,
       dietaAtual,
       dnaDoCoach,
-      checkInAtual: { respostas: checkIn.payload ?? null, metricas: checkIn.current_metrics ?? null, data: checkIn.submitted_at },
+      checkInAtual: { respostas: redactForAI(checkIn.payload), metricas: checkIn.current_metrics ?? null, data: checkIn.submitted_at },
       insightDoCheckIn: insight?.summary ?? null,
       analiseDeFotos: fotoAnalise && hasAestheticTags(fotoAnalise.tags) ? fotoAnalise.tags : null,
       ultimosCheckins: (checkins ?? []).map((c) => ({ metrics: c.current_metrics, data: c.submitted_at })),
@@ -343,7 +344,7 @@ Regras:
 
     let parsed: { acao?: string; motivo_acao?: string; estrategia_identificada?: string; resumo?: string; sugestoes?: unknown[] } = {};
     try {
-      parsed = JSON.parse(String(raw).replace(/```json|```/g, "").trim());
+      parsed = JSON.parse(jsonSlice(raw));
     } catch {
       parsed = {};
     }

@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
-import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
+import { groqChat, groqErrorMessage, jsonSlice } from "../_shared/groq.ts";
 import { redactForAI } from "../_shared/aiPrivacy.ts";
 import { POINT_FIELDS, sanitizePoints } from "../_shared/checkinPoints.ts";
 
@@ -142,7 +142,7 @@ Nunca invente dado que não esteja no contexto. Seja objetivo, técnico, em port
     const raw = aiJson.choices?.[0]?.message?.content ?? "{}";
     let parsed: { changes?: string[]; hypotheses?: string[]; alerts?: string[]; pontos?: unknown };
     try {
-      parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      parsed = JSON.parse(jsonSlice(raw));
     } catch {
       console.error("[checkin-insight] resposta não-JSON do modelo:", raw);
       parsed = { changes: [], hypotheses: [], alerts: [] };

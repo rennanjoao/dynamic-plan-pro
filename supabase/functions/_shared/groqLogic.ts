@@ -7,6 +7,10 @@
  * pouco aviso), então:
  *  - o modelo vem de UM lugar (DEFAULT_MODEL) e pode ser trocado sem programar
  *    pelo segredo GROQ_MODEL (e GROQ_VISION_MODEL para fotos) no Lovable;
+ *  - texto vai primeiro para o gpt-oss; o qwen (único que lê foto) fica
+ *    reservado para as fotos e só atende texto como último recurso;
+ *  - cada modelo tem limite próprio no Groq: se um estourar (429), estiver
+ *    lotado ou instável, tenta o próximo da lista;
  *  - se o modelo sumir (404 / "decommissioned"), tenta o próximo da lista;
  *  - se o modelo recusar um parâmetro de raciocínio, refaz sem ele;
  *  - o texto de "pensamento" (<think>) nunca chega à resposta;
@@ -19,8 +23,8 @@
 export const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 /** Sucessor oficial do qwen3.6-27b no Groq (texto + imagem). */
 export const DEFAULT_MODEL = "qwen/qwen3.8-27b";
-/** Plano B só para TEXTO (modelo de produção do Groq; não lê imagem). */
-export const TEXT_FALLBACK_MODEL = "openai/gpt-oss-120b";
+/** Ordem para TEXTO (modelos de produção do Groq; não leem imagem). */
+export const TEXT_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] as const;
 
 export type ChatBody = Record<string, unknown> & { messages: unknown[]; stream?: boolean };
 
@@ -30,7 +34,7 @@ export function modelChain(envModel: string | undefined | null, vision: boolean)
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
-  const chain = [...fromEnv, DEFAULT_MODEL, ...(vision ? [] : [TEXT_FALLBACK_MODEL])];
+  const chain = [...fromEnv, ...(vision ? [] : TEXT_MODELS), DEFAULT_MODEL];
   return [...new Set(chain)];
 }
 
@@ -56,9 +60,26 @@ export function isModelUnavailable(status: number, text: string): boolean {
   return /decommission|model_not_found|model_terminated|does not exist|not found|not available|no longer (available|supported)|deprecated/i.test(text);
 }
 
+/**
+ * Este modelo não consegue atender AGORA, mas outro talvez consiga: limite
+ * estourado (429), pedido maior que o limite do modelo (413), sem capacidade
+ * (498) ou instabilidade (5xx).
+ */
+export function isModelBusy(status: number): boolean {
+  return status === 429 || status === 413 || status === 498 || status >= 500;
+}
+
 /** O modelo recusou um parâmetro específico (ex.: reasoning_effort). */
 export function isParamRejected(status: number, text: string, param: string): boolean {
   return status === 400 && text.toLowerCase().includes(param.toLowerCase());
+}
+
+/** Fica só com o objeto JSON, mesmo se o modelo puser texto ou ``` em volta. */
+export function jsonSlice(raw: unknown): string {
+  const t = String(raw ?? "").replace(/```(?:json)?/gi, "").trim();
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  return a >= 0 && b > a ? t.slice(a, b + 1) : t;
 }
 
 /** Remove o bloco de raciocínio que alguns modelos colocam no texto. */
@@ -106,6 +127,9 @@ export async function groqRequest(opts: GroqRequestOptions): Promise<{ response:
   const tag = `[groq${opts.label ? `:${opts.label}` : ""}]`;
   const models = modelChain(opts.envModel, !!opts.vision);
   let last: { response: Response; model: string } | null = null;
+  // Primeiro "estou ocupado": se ninguém atender, é essa a causa que interessa
+  // mostrar (e não um 404 de um reserva que saiu do ar).
+  let busy: { response: Response; model: string } | null = null;
 
   for (const model of models) {
     let body = adaptBody(opts.body, model);
@@ -148,12 +172,17 @@ export async function groqRequest(opts: GroqRequestOptions): Promise<{ response:
         log(`${tag} modelo ${model} indisponível (${res.status}); tentando o próximo.`);
         break; // próximo modelo
       }
-      // Chave inválida, limite, texto grande demais, instabilidade: trocar de
-      // modelo não resolve — devolve para quem chamou mostrar a mensagem.
+      if (isModelBusy(res.status)) {
+        log(`${tag} ${model} ocupado (${res.status}); tentando o próximo.`);
+        busy ??= last;
+        break;
+      }
+      // Chave inválida ou pedido errado: trocar de modelo não resolve —
+      // devolve para quem chamou mostrar a mensagem.
       return last;
     }
   }
-  return last ?? { response: new Response("{}", { status: 503 }), model: models[0] };
+  return busy ?? last ?? { response: new Response("{}", { status: 503 }), model: models[0] };
 }
 
 // ── Diagnóstico (function ai-health, tela Admin → IA) ─────────────────────────

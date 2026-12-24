@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
-  DEFAULT_MODEL, TEXT_FALLBACK_MODEL, adaptBody, groqErrorMessage, groqRequest,
+  DEFAULT_MODEL, TEXT_MODELS, adaptBody, jsonSlice, groqErrorMessage, groqRequest,
   isModelUnavailable, modelChain, stripThinking, summarizeKeyCheck,
 } from "../../../supabase/functions/_shared/groqLogic";
 import { functionErrorMessage } from "@/lib/functionError";
@@ -22,16 +22,17 @@ const okJson = (content: string) =>
 const err = (status: number, message: string, code = "") =>
   new Response(JSON.stringify({ error: { message, code } }), { status });
 
+const [BIG, SMALL] = TEXT_MODELS;
 const baseBody = { messages: [{ role: "user", content: "oi" }], stream: false, reasoning_effort: "none" };
 const quiet = () => {};
 
 describe("modelChain", () => {
-  it("usa o padrão e o plano B de texto, sem repetir", () => {
-    expect(modelChain(undefined, false)).toEqual([DEFAULT_MODEL, TEXT_FALLBACK_MODEL]);
-    expect(modelChain(DEFAULT_MODEL, false)).toEqual([DEFAULT_MODEL, TEXT_FALLBACK_MODEL]);
+  it("texto vai para o gpt-oss primeiro e deixa o qwen por último", () => {
+    expect(modelChain(undefined, false)).toEqual([BIG, SMALL, DEFAULT_MODEL]);
+    expect(modelChain(BIG, false)).toEqual([BIG, SMALL, DEFAULT_MODEL]);
   });
   it("segredo GROQ_MODEL vem primeiro e aceita lista", () => {
-    expect(modelChain(" a/x , b/y ", false)).toEqual(["a/x", "b/y", DEFAULT_MODEL, TEXT_FALLBACK_MODEL]);
+    expect(modelChain(" a/x , b/y ", false)).toEqual(["a/x", "b/y", BIG, SMALL, DEFAULT_MODEL]);
   });
   it("pedido com foto não cai para modelo sem visão", () => {
     expect(modelChain("", true)).toEqual([DEFAULT_MODEL]);
@@ -46,7 +47,7 @@ describe("adaptBody", () => {
     expect(adaptBody(baseBody, DEFAULT_MODEL)).toMatchObject({ model: DEFAULT_MODEL, reasoning_effort: "none" });
   });
   it("gpt-oss troca none por low (não aceita none)", () => {
-    expect(adaptBody(baseBody, TEXT_FALLBACK_MODEL).reasoning_effort).toBe("low");
+    expect(adaptBody(baseBody, BIG).reasoning_effort).toBe("low");
   });
 });
 
@@ -80,16 +81,17 @@ describe("groqRequest", () => {
     );
     const { response, model } = await groqRequest({ apiKey: "k", body: baseBody, envModel: "velho/modelo", fetchImpl: impl, log: quiet });
     expect(response.ok).toBe(true);
-    expect(model).toBe(DEFAULT_MODEL);
-    expect(calls.map((c) => c.model)).toEqual(["velho/modelo", DEFAULT_MODEL]);
+    expect(model).toBe(BIG);
+    expect(calls.map((c) => c.model)).toEqual(["velho/modelo", BIG]);
   });
 
-  it("padrão também fora do ar → usa o plano B de texto com reasoning low", async () => {
-    const { impl, calls } = fakeFetch((b) => (b.model === TEXT_FALLBACK_MODEL ? okJson("ok") : err(404, "model_not_found")));
+  it("gpt-oss fora do ar → usa o qwen, sem pensamento", async () => {
+    const { impl, calls } = fakeFetch((b) => (b.model === DEFAULT_MODEL ? okJson("ok") : err(404, "model_not_found")));
     const { response, model } = await groqRequest({ apiKey: "k", body: baseBody, fetchImpl: impl, log: quiet });
     expect(response.ok).toBe(true);
-    expect(model).toBe(TEXT_FALLBACK_MODEL);
-    expect(calls[1].body.reasoning_effort).toBe("low");
+    expect(model).toBe(DEFAULT_MODEL);
+    expect(calls[0].body.reasoning_effort).toBe("low");
+    expect(calls[2].body.reasoning_effort).toBe("none");
   });
 
   it("foto: não troca para modelo sem visão", async () => {
@@ -105,9 +107,17 @@ describe("groqRequest", () => {
     );
     const { response, model } = await groqRequest({ apiKey: "k", body: baseBody, fetchImpl: impl, log: quiet });
     expect(response.ok).toBe(true);
-    expect(model).toBe(DEFAULT_MODEL);
+    expect(model).toBe(BIG);
     expect(calls).toHaveLength(2);
     expect(calls[1].body).not.toHaveProperty("reasoning_effort");
+    expect(calls[1].body).not.toHaveProperty("reasoning_format");
+  });
+
+  it("no qwen, sem reasoning_effort o raciocínio fica escondido", async () => {
+    const { impl, calls } = fakeFetch((b) =>
+      "reasoning_effort" in b ? err(400, "`reasoning_effort` is not supported with this model") : okJson("ok"),
+    );
+    await groqRequest({ apiKey: "k", body: baseBody, vision: true, fetchImpl: impl, log: quiet });
     expect(calls[1].body.reasoning_format).toBe("hidden");
   });
 
@@ -119,9 +129,36 @@ describe("groqRequest", () => {
     expect(groqErrorMessage(response.status, await response.text())).toMatch(/chave do Groq/);
   });
 
-  it("limite (429) → não gasta outra chamada", async () => {
-    const { impl, calls } = fakeFetch(() => err(429, "Rate limit reached for model"));
+  it("limite (429) → passa para o próximo modelo, que tem limite próprio", async () => {
+    const { impl, calls } = fakeFetch((b) => (b.model === BIG ? err(429, "Rate limit reached for model") : okJson("ok")));
+    const { response, model } = await groqRequest({ apiKey: "k", body: baseBody, fetchImpl: impl, log: quiet });
+    expect(response.ok).toBe(true);
+    expect(model).toBe(SMALL);
+    expect(calls.map((c) => c.model)).toEqual([BIG, SMALL]);
+  });
+
+  it("pedido grande demais ou instabilidade também passam para o próximo", async () => {
+    for (const status of [413, 498, 503]) {
+      const { impl } = fakeFetch((b) => (b.model === BIG ? err(status, "x") : okJson("ok")));
+      const { response, model } = await groqRequest({ apiKey: "k", body: baseBody, fetchImpl: impl, log: quiet });
+      expect(response.ok).toBe(true);
+      expect(model).toBe(SMALL);
+    }
+  });
+
+  it("todos no limite → devolve o 429, mesmo que o último reserva tenha sumido", async () => {
+    const { impl, calls } = fakeFetch((b) =>
+      b.model === DEFAULT_MODEL ? err(404, "model_not_found") : err(429, "Rate limit reached"),
+    );
     const { response } = await groqRequest({ apiKey: "k", body: baseBody, fetchImpl: impl, log: quiet });
+    expect(response.status).toBe(429);
+    expect(calls).toHaveLength(3);
+    expect(groqErrorMessage(response.status, await response.text())).toMatch(/limite de uso/);
+  });
+
+  it("foto no limite → devolve o 429 sem tentar modelo de texto", async () => {
+    const { impl, calls } = fakeFetch(() => err(429, "Rate limit reached"));
+    const { response } = await groqRequest({ apiKey: "k", body: baseBody, vision: true, fetchImpl: impl, log: quiet });
     expect(response.status).toBe(429);
     expect(calls).toHaveLength(1);
   });
@@ -160,7 +197,7 @@ describe("functionErrorMessage", () => {
 });
 
 describe("summarizeKeyCheck (Admin → IA)", () => {
-  const chain = [DEFAULT_MODEL, TEXT_FALLBACK_MODEL];
+  const chain = [BIG, SMALL, DEFAULT_MODEL];
   it("sem segredo", () => {
     expect(summarizeKeyCheck({ configured: false, chain }).state).toBe("sem_chave");
   });
@@ -168,10 +205,10 @@ describe("summarizeKeyCheck (Admin → IA)", () => {
     expect(summarizeKeyCheck({ configured: true, modelsStatus: 401, chatStatus: 401, chain }).state).toBe("chave_invalida");
   });
   it("funcionando, avisando quando foi no plano B", () => {
-    const ok = summarizeKeyCheck({ configured: true, modelsStatus: 200, available: chain, chatStatus: 200, chatModel: DEFAULT_MODEL, chain });
+    const ok = summarizeKeyCheck({ configured: true, modelsStatus: 200, available: chain, chatStatus: 200, chatModel: BIG, chain });
     expect(ok.state).toBe("ok");
     expect(ok.message).not.toMatch(/plano B/);
-    const b = summarizeKeyCheck({ configured: true, modelsStatus: 200, available: [TEXT_FALLBACK_MODEL], chatStatus: 200, chatModel: TEXT_FALLBACK_MODEL, chain });
+    const b = summarizeKeyCheck({ configured: true, modelsStatus: 200, available: [SMALL], chatStatus: 200, chatModel: SMALL, chain });
     expect(b.message).toMatch(/plano B/);
   });
   it("sem crédito x limite por minuto", () => {
@@ -181,5 +218,15 @@ describe("summarizeKeyCheck (Admin → IA)", () => {
   it("nenhum modelo da lista disponível para a chave", () => {
     const r = summarizeKeyCheck({ configured: true, modelsStatus: 200, available: ["outro/modelo"], chatStatus: 404, chain });
     expect(r.state).toBe("modelo_indisponivel");
+  });
+});
+
+describe("jsonSlice", () => {
+  it("tira cercas e texto em volta do JSON", () => {
+    expect(JSON.parse(jsonSlice('```json\n{"a":1}\n```'))).toEqual({ a: 1 });
+    expect(JSON.parse(jsonSlice('Aqui está:\n{"a":{"b":2}}\nPronto.'))).toEqual({ a: { b: 2 } });
+  });
+  it("sem JSON devolve o texto, para o erro aparecer no parse", () => {
+    expect(jsonSlice("não sei")).toBe("não sei");
   });
 });

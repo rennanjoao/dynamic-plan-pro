@@ -8,6 +8,7 @@ import ReactMarkdown from "react-markdown";
 import { toast } from "sonner";
 import TutorialVideoDialog from "@/components/student/TutorialVideoDialog";
 import { matchTutorialRequest, TUTORIAL_VIDEOS, type TutorialKey } from "@/lib/tutorialVideos";
+import { prepareAssistantPayload, showNames } from "@/lib/aiPseudonyms";
 
 interface Message {
   id: string;
@@ -122,13 +123,15 @@ export const FitnessChatBot = ({ athleteContext, onOpen, proactiveMessage, whats
   }, [messages]);
 
   const streamChat = async (allMessages: { role: string; content: string }[]) => {
+    // Nomes saem daqui como códigos e voltam a ser nomes só na tela.
+    const safe = prepareAssistantPayload(athleteContext as Record<string, unknown> | undefined, allMessages);
     const resp = await fetch(CHAT_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
       },
-      body: JSON.stringify({ messages: allMessages, athleteContext }),
+      body: JSON.stringify({ messages: safe.messages, athleteContext: safe.athleteContext }),
     });
 
     if (!resp.ok) {
@@ -169,12 +172,13 @@ export const FitnessChatBot = ({ athleteContext, onOpen, proactiveMessage, whats
           const content = parsed.choices?.[0]?.delta?.content as string | undefined;
           if (content) {
             assistantSoFar += content;
+            const visible = showNames(assistantSoFar, safe.aliases);
             setMessages(prev => {
               const last = prev[prev.length - 1];
               if (last?.role === "assistant" && last.id !== "welcome") {
-                return prev.map((m, i) => i === prev.length - 1 ? { ...m, content: assistantSoFar } : m);
+                return prev.map((m, i) => i === prev.length - 1 ? { ...m, content: visible } : m);
               }
-              return [...prev, { id: Date.now().toString(), role: "assistant", content: assistantSoFar }];
+              return [...prev, { id: Date.now().toString(), role: "assistant", content: visible }];
             });
           }
         } catch {
