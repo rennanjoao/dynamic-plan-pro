@@ -1,3 +1,4 @@
+import { dayMonthLabel } from "@/lib/dateOnly";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
@@ -94,6 +95,7 @@ export function AlertBadge({
   criticalDays,
   lastFeedback,
   awaitingFirstProtocol,
+  snoozedUntil,
 }: {
   level: AlertLevel;
   daysSinceLastFeedback?: number;
@@ -101,6 +103,8 @@ export function AlertBadge({
   criticalDays?: number;
   lastFeedback?: string | null;
   awaitingFirstProtocol?: boolean;
+  /** Coach adiou o alerta até este dia: o selo fica "Em dia" e a explicação diz isso. */
+  snoozedUntil?: string | null;
 }) {
   // O aluno ainda não abriu o protocolo pela primeira vez (e nunca enviou
   // check-in) — não existe "radar" ainda pra esse aluno, então nunca é
@@ -142,7 +146,9 @@ export function AlertBadge({
     <Tooltip>
       <TooltipTrigger asChild>{badge}</TooltipTrigger>
       <TooltipContent side="top" className="max-w-[240px] text-xs leading-relaxed">
-        {alertReason(level, daysSinceLastFeedback, warningDays, criticalDays, lastFeedback)}
+        {snoozedUntil
+          ? `Você adiou o alerta até ${dayMonthLabel(snoozedUntil)}. Depois disso ele volta sozinho.`
+          : alertReason(level, daysSinceLastFeedback, warningDays, criticalDays, lastFeedback)}
       </TooltipContent>
     </Tooltip>
   );

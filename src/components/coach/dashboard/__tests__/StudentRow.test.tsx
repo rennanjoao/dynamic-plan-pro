@@ -66,4 +66,19 @@ describe("linha do aluno no painel do coach", () => {
     await userEvent.click(screen.getByRole("button", { name: /mais ações para maria silva/i }));
     expect(await screen.findByText("Retomar aluno")).toBeTruthy();
   });
+
+  it("aluno atrasado: menu oferece adiar o alerta; em dia, não", async () => {
+    const onSnooze = vi.fn();
+    const late = { ...student, alertLevel: "critical", daysSinceLastFeedback: 19 } as StudentStatus;
+    const first = render(<TooltipProvider><StudentRow student={late} {...handlers()} onSnooze={onSnooze} /></TooltipProvider>);
+    await userEvent.click(screen.getByRole("button", { name: /mais ações para maria silva/i }));
+    await userEvent.click(await screen.findByText("Adiar alerta de atraso"));
+    expect(onSnooze).toHaveBeenCalledWith(late);
+    first.unmount();
+
+    render(<TooltipProvider><StudentRow student={student} {...handlers()} onSnooze={onSnooze} /></TooltipProvider>);
+    await userEvent.click(screen.getByRole("button", { name: /mais ações para maria silva/i }));
+    expect(await screen.findByText("Abrir ficha do aluno")).toBeTruthy();
+    expect(screen.queryByText("Adiar alerta de atraso")).toBeNull();
+  });
 });

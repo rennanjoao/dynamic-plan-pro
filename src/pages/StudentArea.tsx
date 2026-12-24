@@ -27,6 +27,7 @@ import { SimpleProfileDialog } from "@/components/SimpleProfileDialog";
 import { StudentPrivacySection } from "@/components/legal/StudentPrivacySection";
 import { toast } from "sonner";
 import FeedbackCountdownAlert from "@/components/student/FeedbackCountdownAlert";
+import { fetchCheckinMarks } from "@/lib/coachCheckinMarks";
 import { TrainerAlert } from "@/components/student/TrainerAlert";
 import CoachUpdatesCard from "@/components/student/CoachUpdatesCard";
 import CoachUpdatesHistoryDialog from "@/components/student/CoachUpdatesHistoryDialog";
@@ -277,7 +278,9 @@ export default function StudentArea() {
       const { data: link } = await supabase.from("coach_students").select("coach_id, warning_days, critical_days").eq("student_id", userId).eq("status", "active").maybeSingle();
       if (!link?.coach_id) return null;
       const { data: coach } = await supabase.from("profiles").select("full_name, pix_key, pix_holder_name, pix_city, billing_alert_days").eq("user_id", link.coach_id).maybeSingle();
-      return coach ? { ...coach, coachId: link.coach_id, warningDays: link.warning_days, criticalDays: link.critical_days } : null;
+      // Check-in adiado pelo coach (consulta própria: se a coluna ainda não existir, o vínculo segue carregando).
+      const snoozedUntil = (await fetchCheckinMarks([userId as string], link.coach_id)).get(userId as string)?.snoozedUntil ?? null;
+      return coach ? { ...coach, coachId: link.coach_id, warningDays: link.warning_days, criticalDays: link.critical_days, snoozedUntil } : null;
     },
   });
 
@@ -715,7 +718,7 @@ export default function StudentArea() {
           const slots = [
             { key: "billing",   node: billingNode || null, known: billingActive },
             { key: "trainer",   node: <TrainerAlert coachName={coachLink?.full_name} /> },
-            { key: "countdown", node: userId ? <FeedbackCountdownAlert userId={userId} dismissed={dismissedAlerts} onDismiss={dismissAlert} warningDays={coachLink?.warningDays ?? undefined} criticalDays={coachLink?.criticalDays ?? undefined} /> : null },
+            { key: "countdown", node: userId ? <FeedbackCountdownAlert userId={userId} dismissed={dismissedAlerts} onDismiss={dismissAlert} warningDays={coachLink?.warningDays ?? undefined} criticalDays={coachLink?.criticalDays ?? undefined} snoozedUntil={coachLink?.snoozedUntil} /> : null },
             { key: "updates",   node: <CoachUpdatesCard /> },
           ];
 

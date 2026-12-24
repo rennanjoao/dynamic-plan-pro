@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { sb } from "@/integrations/supabase/untyped";
+import { fetchCheckinMarks } from "@/lib/coachCheckinMarks";
 import { AlertTriangle, ChevronDown, ChevronUp, LifeBuoy, ListChecks, RotateCcw, Wallet, X } from "lucide-react";
 import { Private } from "@/components/coach/PrivacyMode";
 import { sortPriorityQueue, formatMrvGroups } from "@/lib/coachPriorityQueue";
@@ -89,7 +90,15 @@ export function PriorityQueuePanel({ coachId, students, onSelectStudent }: Props
         .select("source_id, coach_id, student_id, source, severity, title, message, suggested_action, context, reference_at")
         .eq("coach_id", coachId);
       if (error) throw error;
-      return (data as QueueRow[]) ?? [];
+      const queue = (data as QueueRow[]) ?? [];
+      // A visão só olha o texto do feedback: tira o "atenção urgente" já respondido pelo protocolo.
+      const urgentIds = queue.filter((r) => r.source === "checkin_urgent" && r.student_id).map((r) => r.student_id as string);
+      const marks = await fetchCheckinMarks(urgentIds, coachId);
+      return queue.filter((r) => {
+        if (r.source !== "checkin_urgent" || !r.student_id) return true;
+        const handledAt = marks.get(r.student_id)?.handledAt;
+        return !handledAt || new Date(r.reference_at).getTime() > new Date(handledAt).getTime();
+      });
     },
   });
 

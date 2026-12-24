@@ -109,7 +109,7 @@ export function StudentFeedbackConfigDialog({
           <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3" data-testid="snooze-section">
             <Label htmlFor="fb-snooze" className="text-xs">Adiar o alerta de atraso</Label>
             <p className="text-[10px] text-muted-foreground">
-              Até a data escolhida o aluno fica "Em dia" no painel, mesmo passando dos limites. Depois dela o alerta volta sozinho.
+              Até a data escolhida não há alerta de atraso: nem no seu painel, nem no app do aluno, nem por e-mail. Depois dela volta sozinho.
               {student && student.daysSinceLastFeedback > 0 && ` Hoje: ${student.daysSinceLastFeedback} dias sem check-in.`}
             </p>
             <div className="flex flex-wrap items-center gap-1.5">

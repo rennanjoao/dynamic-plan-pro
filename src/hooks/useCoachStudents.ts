@@ -6,8 +6,8 @@ import { getClinicalSignal, type ClinicalSignal } from "@/lib/checkInSchema";
 import type { CoachInsightSituacao } from "@/lib/coachInsights";
 import { queryKeys } from "@/lib/queryKeys";
 import { awaitingReplyByStudent, type AwaitingReply } from "@/lib/coachPending";
-import { fetchLastPublishByStudent } from "@/lib/coachPublished";
-import { localDateKey } from "@/lib/dateOnly";
+import { fetchCheckinMarks } from "@/lib/coachCheckinMarks";
+import { fetchRecentCheckins } from "@/lib/recentCheckins";
 
 export type AlertLevel = "critical" | "warning" | "ok";
 
@@ -245,36 +245,10 @@ export function useCoachStudentsPaged(
         });
       } catch { /* sem ordem manual nem pausa */ }
 
-      // Adiar alerta (coluna nova): se ainda não existir no banco, ninguém fica adiado.
-      const snoozeBy = new Map<string, string>();
-      try {
-        const { data: snoozeRows, error: snoozeErr } = await sb
-          .from("coach_students")
-          .select("student_id, feedback_snoozed_until")
-          .eq("coach_id", coachId)
-          .eq("status", "active")
-          .not("feedback_snoozed_until", "is", null);
-        if (!snoozeErr) {
-          const today = localDateKey();
-          (snoozeRows ?? []).forEach((r: { student_id: string; feedback_snoozed_until: string | null }) => {
-            if (r.feedback_snoozed_until && r.feedback_snoozed_until >= today) snoozeBy.set(r.student_id, r.feedback_snoozed_until);
-          });
-        }
-      } catch { /* sem adiamento */ }
-
-      const [{ data: sProfiles }, { data: profiles }, { data: lastCi }, { data: protoRows }, { data: accessSubs }, publishedByStudent] = await Promise.all([
+      const [{ data: sProfiles }, { data: profiles }, lastCi, { data: protoRows }, { data: accessSubs }, marks] = await Promise.all([
         supabase.from("student_profiles").select("user_id, full_name").in("user_id", ids),
         supabase.from("profiles").select("user_id, full_name, email").in("user_id", ids),
-        supabase
-          .from("check_ins")
-          .select("student_id, coach_id, submitted_at, updated_at, payload, coach_feedback")
-          .in("student_id", ids)
-          // Registros anteriores ao trigger podem não ter coach_id. Como os
-          // alunos acima já pertencem ao vínculo ativo, esses legados entram
-          // como fallback sem misturar check-ins de outro coach identificado.
-          .or(`coach_id.eq.${coachId},coach_id.is.null`)
-          .order("submitted_at", { ascending: false })
-          .limit(ids.length * 3), // teto explícito, evita full-scan se aluno tiver muitos check-ins
+        fetchRecentCheckins(ids, coachId),
         supabase
           .from("protocols")
           .select("student_id, created_at, student_first_viewed_at")
@@ -290,8 +264,8 @@ export function useCoachStudentsPaged(
           .in("student_id", ids)
           .in("status", ["active", "pending", "overdue"])
           .eq("plan_kind", "access"),
-        // Quando o coach publicou o protocolo: publicar depois do check-in conta como resposta.
-        fetchLastPublishByStudent(ids, coachId),
+        // Respondido pelo protocolo e adiamento (ver coachCheckinMarks.ts).
+        fetchCheckinMarks(ids, coachId),
       ]);
       const accessOnlyIds = new Set(((accessSubs ?? []) as { student_id: string }[]).map((r) => r.student_id));
 
@@ -306,7 +280,7 @@ export function useCoachStudentsPaged(
       const lastCiByStudent = new Map<string, string>();
       const lastCiTimeByStudent = new Map<string, number>();
       const lastCiPayloadByStudent = new Map<string, Record<string, unknown> | null>();
-      lastCi?.forEach((c) => {
+      lastCi.forEach((c) => {
         const t = effectiveTime(c);
         const prevT = lastCiTimeByStudent.get(c.student_id);
         if (prevT === undefined || t > prevT) {
@@ -320,10 +294,13 @@ export function useCoachStudentsPaged(
       });
 
       // Pendências do coach: último check-in do aluno ainda sem resposta.
-      const awaitingByStudent = awaitingReplyByStudent(
-        (lastCi ?? []) as { student_id: string; submitted_at: string; coach_feedback: string | null }[],
-        publishedByStudent,
-      );
+      const handledByStudent = new Map<string, string>();
+      const snoozeBy = new Map<string, string>();
+      marks.forEach((m, sid) => {
+        if (m.handledAt) handledByStudent.set(sid, m.handledAt);
+        if (m.snoozedUntil) snoozeBy.set(sid, m.snoozedUntil);
+      });
+      const awaitingByStudent = awaitingReplyByStudent(lastCi, handledByStudent);
 
       // Data em que o ALUNO abriu um protocolo pela primeira vez. É esse
       // momento — e não o "coach salvou" — que liga o radar de feedback.

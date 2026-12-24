@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { sb } from "@/integrations/supabase/untyped";
+import { fetchHandledAt } from "@/lib/coachCheckinMarks";
+import { hasCoachFeedback, unansweredSinceLastReply } from "@/lib/coachPending";
 import { queryKeys } from "@/lib/queryKeys";
 import type { MealCheckLite, SessionLite } from "@/lib/coachCycleSummary";
 import { isFeltRegion, type FeelRow } from "@/lib/exerciseFeel";
@@ -24,7 +26,8 @@ export interface CycleSummaryData {
   } | null;
   sessions: SessionLite[];
   meals: MealCheckLite[];
-  lastCheckin: { id: string; submittedAt: string; answered: boolean; readByStudent: boolean } | null;
+  /** answeredByProtocol: respondido ajustando o protocolo, sem texto de feedback. */
+  lastCheckin: { id: string; submittedAt: string; answered: boolean; answeredByProtocol?: boolean; readByStudent: boolean } | null;
   notes: StudentNote[];
   /** "Onde você sentiu?" (últimos 60 dias). null = tabela ainda não existe no banco. */
   feel: FeelRow[] | null;
@@ -52,7 +55,7 @@ export function useStudentCycleSummary(studentId: string | null) {
       const mealsSinceKey = `${mealsSince.getFullYear()}-${String(mealsSince.getMonth() + 1).padStart(2, "0")}-${String(mealsSince.getDate()).padStart(2, "0")}`;
 
       const feelSince = isoDaysAgo(60);
-      const [protoRes, sessRes, mealRes, ciRes, feelRes, busyRes] = await Promise.all([
+      const [protoRes, sessRes, mealRes, ciRes, feelRes, busyRes, handledAt] = await Promise.all([
         sb.from("protocols")
           .select("id, name, payload, created_at, updated_at, student_first_viewed_at")
           .eq("student_id", studentId)
@@ -89,6 +92,7 @@ export function useStudentCycleSummary(studentId: string | null) {
           .select("plan_name, enabled, student_on, student_on_since, payload")
           .eq("student_id", studentId)
           .maybeSingle(),
+        fetchHandledAt(studentId),
       ]);
 
       const sessionRows = (sessRes.data ?? []) as Array<{
@@ -124,7 +128,8 @@ export function useStudentCycleSummary(studentId: string | null) {
           ? {
               id: ci.id,
               submittedAt: ci.submitted_at,
-              answered: !!(ci.coach_feedback && ci.coach_feedback.trim()),
+              answered: unansweredSinceLastReply([ci], handledAt).length === 0,
+              answeredByProtocol: !hasCoachFeedback(ci.coach_feedback) && unansweredSinceLastReply([ci], handledAt).length === 0,
               readByStudent: !!ci.feedback_read_at,
             }
           : null,
