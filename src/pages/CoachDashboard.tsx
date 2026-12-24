@@ -492,7 +492,7 @@ function CoachDashboardInner() {
                     onOpenProfile={openProfile}
                     onProtocol={openProtocol}
                     onUnlink={setUnlinkTarget}
-                    onLatestFeedback={(st) => openFeedback(st)}
+                    onLatestFeedback={(st) => openProtocol(st)}
                     onTogglePause={(st) => (st.pausedAt ? void setPaused(st, false) : setPauseTarget(st))}
                   />
                 ))}
@@ -652,7 +652,7 @@ function CoachDashboardInner() {
           onClose={() => setProfileStudent(null)}
           coachId={coachId}
           initialTab={profileTab}
-          onReply={(st, checkinId) => openFeedback(st, checkinId)}
+          onReply={(st, checkinId) => (checkinId ? openFeedback(st, checkinId) : openProtocol(st))}
           onEditProtocol={openProtocol}
           onConfigure={(st) => setSettingsStudent(st)}
         />

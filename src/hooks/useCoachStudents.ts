@@ -6,6 +6,8 @@ import { getClinicalSignal, type ClinicalSignal } from "@/lib/checkInSchema";
 import type { CoachInsightSituacao } from "@/lib/coachInsights";
 import { queryKeys } from "@/lib/queryKeys";
 import { awaitingReplyByStudent, type AwaitingReply } from "@/lib/coachPending";
+import { fetchLastPublishByStudent } from "@/lib/coachPublished";
+import { localDateKey } from "@/lib/dateOnly";
 
 export type AlertLevel = "critical" | "warning" | "ok";
 
@@ -73,6 +75,11 @@ export interface StudentStatus {
    */
   pausedAt?: string | null;
   pausedReason?: string | null;
+  /**
+   * Alerta de atraso adiado pelo coach até este dia (AAAA-MM-DD, inclusive).
+   * Só vem preenchido enquanto o adiamento vale; passou a data, volta null.
+   */
+  snoozedUntil?: string | null;
 }
 
 export type StudentListSort = "priority" | "manual";
@@ -238,7 +245,24 @@ export function useCoachStudentsPaged(
         });
       } catch { /* sem ordem manual nem pausa */ }
 
-      const [{ data: sProfiles }, { data: profiles }, { data: lastCi }, { data: protoRows }, { data: accessSubs }] = await Promise.all([
+      // Adiar alerta (coluna nova): se ainda não existir no banco, ninguém fica adiado.
+      const snoozeBy = new Map<string, string>();
+      try {
+        const { data: snoozeRows, error: snoozeErr } = await sb
+          .from("coach_students")
+          .select("student_id, feedback_snoozed_until")
+          .eq("coach_id", coachId)
+          .eq("status", "active")
+          .not("feedback_snoozed_until", "is", null);
+        if (!snoozeErr) {
+          const today = localDateKey();
+          (snoozeRows ?? []).forEach((r: { student_id: string; feedback_snoozed_until: string | null }) => {
+            if (r.feedback_snoozed_until && r.feedback_snoozed_until >= today) snoozeBy.set(r.student_id, r.feedback_snoozed_until);
+          });
+        }
+      } catch { /* sem adiamento */ }
+
+      const [{ data: sProfiles }, { data: profiles }, { data: lastCi }, { data: protoRows }, { data: accessSubs }, publishedByStudent] = await Promise.all([
         supabase.from("student_profiles").select("user_id, full_name").in("user_id", ids),
         supabase.from("profiles").select("user_id, full_name, email").in("user_id", ids),
         supabase
@@ -266,6 +290,8 @@ export function useCoachStudentsPaged(
           .in("student_id", ids)
           .in("status", ["active", "pending", "overdue"])
           .eq("plan_kind", "access"),
+        // Quando o coach publicou o protocolo: publicar depois do check-in conta como resposta.
+        fetchLastPublishByStudent(ids, coachId),
       ]);
       const accessOnlyIds = new Set(((accessSubs ?? []) as { student_id: string }[]).map((r) => r.student_id));
 
@@ -296,6 +322,7 @@ export function useCoachStudentsPaged(
       // Pendências do coach: último check-in do aluno ainda sem resposta.
       const awaitingByStudent = awaitingReplyByStudent(
         (lastCi ?? []) as { student_id: string; submitted_at: string; coach_feedback: string | null }[],
+        publishedByStudent,
       );
 
       // Data em que o ALUNO abriu um protocolo pela primeira vez. É esse
@@ -332,6 +359,7 @@ export function useCoachStudentsPaged(
         const pause = pauseBy.get(sid) ?? null;
         // Pausado: fica no painel, mas fora do radar (sem alerta, sinal ou fila de resposta).
         const muted = accessOnly || !!pause;
+        const snoozedUntil = snoozeBy.get(sid) ?? null;
 
         const name =
           sp?.full_name ||
@@ -346,7 +374,7 @@ export function useCoachStudentsPaged(
           lastFeedback,
           lastWorkout: null,
           lastMeal: null,
-          alertLevel: awaitingFirstProtocol || muted ? "ok" : getAlertLevel(referenceDate, warning, critical),
+          alertLevel: awaitingFirstProtocol || muted || snoozedUntil ? "ok" : getAlertLevel(referenceDate, warning, critical),
           awaitingFirstProtocol,
           daysInactive: awaitingFirstProtocol ? 0 : daysSince(referenceDate),
           daysSinceLastFeedback: awaitingFirstProtocol ? 0 : daysSince(referenceDate),
@@ -364,6 +392,7 @@ export function useCoachStudentsPaged(
           manualOrder: manualOrderBy.get(sid) ?? null,
           pausedAt: pause?.at ?? null,
           pausedReason: pause?.reason ?? null,
+          snoozedUntil,
         };
       });
 

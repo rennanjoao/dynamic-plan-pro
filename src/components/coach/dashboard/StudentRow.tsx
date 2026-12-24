@@ -36,9 +36,12 @@ export function StudentRow({
     if (student.awaitingFirstProtocol) return "Sem check-in — ver anamnese";
     const d = student.daysSinceLastFeedback;
     const prefix = student.lastFeedback ? "Último check-in" : "Protocolo aberto";
-    if (d <= 0) return `${prefix}: hoje`;
-    if (d === 1) return `${prefix}: ontem`;
-    return `${prefix}: há ${d} dias`;
+    const snooze = student.snoozedUntil
+      ? ` · alerta adiado até ${new Date(`${student.snoozedUntil}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`
+      : "";
+    if (d <= 0) return `${prefix}: hoje${snooze}`;
+    if (d === 1) return `${prefix}: ontem${snooze}`;
+    return `${prefix}: há ${d} dias${snooze}`;
   })();
 
   const feedbackStatusClass = student.awaitingFirstProtocol || student.accessOnly

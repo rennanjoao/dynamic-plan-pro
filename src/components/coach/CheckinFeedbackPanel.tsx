@@ -46,6 +46,7 @@ import CheckinPhotoCompare from "@/components/coach/CheckinPhotoCompare";
 const PostureQuickDialogLazy = lazyWithRetry(() => import("@/components/coach/posture/PostureQuickDialog"));
 import { cn } from "@/lib/utils";
 import { hasCoachFeedback, pickCheckinToOpen, unansweredSinceLastReply, waitingLabel } from "@/lib/coachPending";
+import { fetchLastPublishForStudent } from "@/lib/coachPublished";
 import { functionErrorMessage } from "@/lib/functionError";
 
 const AnamnesisViewerLazy = lazyWithRetry(() => import("@/components/anamnesis/AnamnesisViewer"));
@@ -108,6 +109,8 @@ export default function CheckinFeedbackPanel(props: Props) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [postureOpen, setPostureOpen] = useState(false);
   const [allCheckins, setAllCheckins] = useState<{ id: string; submitted_at: string; coach_feedback: string | null }[]>([]);
+  // Última vez que o coach publicou o protocolo deste aluno: publicar depois do check-in conta como resposta.
+  const [lastPublishedAt, setLastPublishedAt] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !studentId) return;
@@ -117,18 +120,22 @@ export default function CheckinFeedbackPanel(props: Props) {
       // Primeiro a lista leve: com ela escolhemos QUAL check-in abrir — o mais
       // antigo ainda sem resposta (antes abria sempre o mais recente e o
       // pendente mais antigo ficava escondido no seletor).
-      const { data: listData } = await sb
-        .from("check_ins")
-        .select("id, submitted_at, coach_feedback")
-        .eq("student_id", studentId)
-        .order("submitted_at", { ascending: false })
-        .limit(60);
+      const [{ data: listData }, publishedAt] = await Promise.all([
+        sb
+          .from("check_ins")
+          .select("id, submitted_at, coach_feedback")
+          .eq("student_id", studentId)
+          .order("submitted_at", { ascending: false })
+          .limit(60),
+        fetchLastPublishForStudent(studentId),
+      ]);
       if (cancelled) return;
+      setLastPublishedAt(publishedAt);
       const list = (listData as { id: string; submitted_at: string; coach_feedback: string | null }[]) || [];
       setAllCheckins(list);
       const targetId =
         (initialCheckinId && list.some((c) => c.id === initialCheckinId) ? initialCheckinId : null) ??
-        pickCheckinToOpen(list)?.id ??
+        pickCheckinToOpen(list, publishedAt)?.id ??
         null;
       let row: CheckinRow | null = null;
       if (targetId) {
@@ -214,7 +221,7 @@ export default function CheckinFeedbackPanel(props: Props) {
 
   const isEditingExisting = !!(ci?.coach_feedback && ci.coach_feedback.trim());
   // Check-ins deste aluno ainda sem resposta (do mais antigo ao mais novo).
-  const pendingHere = useMemo(() => unansweredSinceLastReply(allCheckins), [allCheckins]);
+  const pendingHere = useMemo(() => unansweredSinceLastReply(allCheckins, lastPublishedAt), [allCheckins, lastPublishedAt]);
   const ciIsPending = !!ci && pendingHere.some((p) => p.id === ci.id);
 
   const scrollToFeedback = () => {
@@ -319,7 +326,7 @@ export default function CheckinFeedbackPanel(props: Props) {
 
       if (goNext) {
         // Primeiro os outros check-ins pendentes DESTE aluno; depois o próximo aluno da fila.
-        const sameStudentNext = unansweredSinceLastReply(updatedList).find((r) => r.id !== ci.id);
+        const sameStudentNext = unansweredSinceLastReply(updatedList, lastPublishedAt).find((r) => r.id !== ci.id);
         if (sameStudentNext) {
           await selectCheckin(sameStudentNext.id);
         } else if (nextStudent && onOpenNext) {

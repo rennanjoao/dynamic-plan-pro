@@ -10,6 +10,7 @@ import { Private, usePrivacyMode } from "@/components/coach/PrivacyMode";
 import { resolveMediaUrl } from "@/lib/studentMedia";
 import { metricRows } from "@/lib/checkinMetricLabels";
 import { hasCoachFeedback, unansweredSinceLastReply } from "@/lib/coachPending";
+import { fetchLastPublishForStudent } from "@/lib/coachPublished";
 
 const PRIVACY_EXPORT_TITLE = "Desativado no Modo Privacidade — o PDF abriria com nome e fotos do aluno visíveis.";
 // Escapa HTML antes de interpolar dados do aluno em document.write (evita XSS armazenado)
@@ -54,10 +55,12 @@ export function CheckinHistoryList({
   const [loadingMore, setLoadingMore] = useState(false);
   const [exportingAll, setExportingAll] = useState(false);
   const { privacy } = usePrivacyMode();
+  const [lastPublishedAt, setLastPublishedAt] = useState<string | null>(null);
   const PAGE = 30;
 
   useEffect(() => {
     if (!open || !student) return;
+    void fetchLastPublishForStudent(student.id).then(setLastPublishedAt);
     (async () => {
       setLoading(true);
       try {
@@ -109,7 +112,7 @@ export function CheckinHistoryList({
     new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
   // Pendentes = enviados depois do último respondido (mesma regra da lista do coach).
-  const pendingIds = new Set(unansweredSinceLastReply(items).map((c) => c.id));
+  const pendingIds = new Set(unansweredSinceLastReply(items, lastPublishedAt).map((c) => c.id));
 
   const getWeight = (c: CheckinRow) => {
     const m = c.current_metrics || {};

@@ -8,6 +8,14 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { sb } from "@/integrations/supabase/untyped";
 import { Private } from "@/components/coach/PrivacyMode";
+import { localDateKey } from "@/lib/dateOnly";
+
+/** AAAA-MM-DD de hoje + n dias (dia local). */
+function inDays(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return localDateKey(d);
+}
 
 export function StudentFeedbackConfigDialog({
   student, coachId, open, onClose, onSaved,
@@ -21,6 +29,8 @@ export function StudentFeedbackConfigDialog({
   const [interval, setIntervalDays] = useState<number>(14);
   const [warning, setWarning] = useState<number>(14);
   const [critical, setCritical] = useState<number>(16);
+  // Adiar o alerta de atraso até este dia (vazio = sem adiamento).
+  const [snoozeUntil, setSnoozeUntil] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -28,6 +38,7 @@ export function StudentFeedbackConfigDialog({
       setIntervalDays(student.feedbackIntervalDays ?? 14);
       setWarning(student.warningDays ?? 14);
       setCritical(student.criticalDays ?? 16);
+      setSnoozeUntil(student.snoozedUntil ?? "");
     }
   }, [open, student]);
 
@@ -53,6 +64,16 @@ export function StudentFeedbackConfigDialog({
         .eq("coach_id", coachId)
         .eq("student_id", student.id);
       if (error) throw error;
+      // Adiamento em chamada própria: se a coluna ainda não existir no banco,
+      // os limites acima continuam sendo salvos.
+      if ((snoozeUntil || null) !== (student.snoozedUntil ?? null)) {
+        const { error: snoozeErr } = await sb
+          .from("coach_students")
+          .update({ feedback_snoozed_until: snoozeUntil || null })
+          .eq("coach_id", coachId)
+          .eq("student_id", student.id);
+        if (snoozeErr) throw new Error("Limites salvos, mas não deu para adiar o alerta: " + snoozeErr.message);
+      }
       toast.success("Configuração de feedback atualizada");
       onSaved();
       onClose();
@@ -84,6 +105,33 @@ export function StudentFeedbackConfigDialog({
             <Label htmlFor="fb-critical" className="text-xs">Dias para Crítico</Label>
             <Input id="fb-critical" type="number" min={1} value={critical} onChange={(e) => setCritical(Number(e.target.value))} />
             <p className="text-[10px] text-muted-foreground">A partir desse número, o aluno aparece em vermelho.</p>
+          </div>
+          <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3" data-testid="snooze-section">
+            <Label htmlFor="fb-snooze" className="text-xs">Adiar o alerta de atraso</Label>
+            <p className="text-[10px] text-muted-foreground">
+              Até a data escolhida o aluno fica "Em dia" no painel, mesmo passando dos limites. Depois dela o alerta volta sozinho.
+              {student && student.daysSinceLastFeedback > 0 && ` Hoje: ${student.daysSinceLastFeedback} dias sem check-in.`}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[3, 5, 7].map((n) => (
+                <Button key={n} type="button" size="sm" variant="outline" className="h-8 px-2.5 text-xs" onClick={() => setSnoozeUntil(inDays(n))}>
+                  +{n} dias
+                </Button>
+              ))}
+              <Input
+                id="fb-snooze"
+                type="date"
+                min={localDateKey()}
+                value={snoozeUntil}
+                onChange={(e) => setSnoozeUntil(e.target.value)}
+                className="h-8 w-[9.5rem] text-xs"
+              />
+              {snoozeUntil && (
+                <Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => setSnoozeUntil("")}>
+                  Remover
+                </Button>
+              )}
+            </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>Cancelar</Button>

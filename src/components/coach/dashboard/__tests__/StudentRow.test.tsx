@@ -45,6 +45,12 @@ describe("linha do aluno no painel do coach", () => {
     expect(h.onLatestFeedback).toHaveBeenCalledWith(pending);
   });
 
+  it("alerta adiado: mostra a data e o aluno segue 'Em dia'", () => {
+    const snoozed = { ...student, daysSinceLastFeedback: 19, snoozedUntil: "2026-12-28" } as StudentStatus;
+    render(<TooltipProvider><StudentRow student={snoozed} {...handlers()} /></TooltipProvider>);
+    expect(screen.getByText(/há 19 dias · alerta adiado até 28\/12/)).toBeTruthy();
+  });
+
   it("pausar: menu mostra Pausar; pausado mostra selo, data e Retomar", async () => {
     const onTogglePause = vi.fn();
     const { unmount } = render(<TooltipProvider><StudentRow student={student} {...handlers()} onTogglePause={onTogglePause} /></TooltipProvider>);
