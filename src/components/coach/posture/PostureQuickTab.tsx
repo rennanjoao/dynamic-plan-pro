@@ -2,8 +2,11 @@
  * Aba "Postura" da ficha do aluno: escolher o envio (check-in ou anamnese),
  * marcar os desvios em poucos toques e ver a evolução de cada desvio no tempo.
  */
-import { useEffect, useMemo, useState } from "react";
-import { Loader2, TrendingDown, TrendingUp, Minus, AlertTriangle } from "lucide-react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { Loader2, TrendingDown, TrendingUp, Minus, AlertTriangle, MonitorPlay } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { enterPresentationFullscreen } from "@/components/coach/presentation/fullscreen";
 import {
   GRADE_META, POSTURE_DEVIATIONS, countPresent, deviationTrend,
   type PostureQuickCheck, type PostureTrend,
@@ -11,6 +14,8 @@ import {
 import { POSTURE_SQL_MISSING_MSG, usePostureQuickChecks, usePostureSources } from "@/hooks/usePostureQuickChecks";
 import PostureQuickEditor from "./PostureQuickEditor";
 import { cn } from "@/lib/utils";
+
+const PhotoPresentationLazy = lazyWithRetry(() => import("@/components/coach/presentation/PhotoPresentation"));
 
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 
@@ -66,7 +71,8 @@ export function PostureTimeline({ checks }: { checks: PostureQuickCheck[] }) {
   );
 }
 
-export default function PostureQuickTab({ studentId }: { studentId: string }) {
+export default function PostureQuickTab({ studentId, studentName }: { studentId: string; studentName?: string | null }) {
+  const [presenting, setPresenting] = useState(false);
   const sources = usePostureSources(studentId);
   const checksQ = usePostureQuickChecks(studentId);
   const checks = useMemo(() => checksQ.data?.checks ?? [], [checksQ.data]);
@@ -117,6 +123,17 @@ export default function PostureQuickTab({ studentId }: { studentId: string }) {
           })}
         </select>
       </div>
+
+      {sources.data.some((s) => Object.keys(s.photos).length > 0) && (
+        <Button size="sm" className="w-full" onClick={() => { enterPresentationFullscreen(); setPresenting(true); }}>
+          <MonitorPlay className="w-4 h-4 mr-1.5" /> Apresentar em tela cheia
+        </Button>
+      )}
+      {presenting && (
+        <Suspense fallback={null}>
+          <PhotoPresentationLazy onClose={() => setPresenting(false)} studentId={studentId} studentName={studentName} currentKey={sourceId || null} />
+        </Suspense>
+      )}
 
       {source && (
         <PostureQuickEditor studentId={studentId} source={source} existing={existing} />

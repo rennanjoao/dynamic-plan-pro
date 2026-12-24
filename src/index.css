@@ -287,3 +287,8 @@ display: none !important;
     scroll-behavior: auto !important;
   }
 }
+
+/* Modo apresentação (coach gravando a tela): nenhum aviso aparece por cima. */
+body.presentation-open [data-sonner-toaster] {
+  display: none !important;
+}
