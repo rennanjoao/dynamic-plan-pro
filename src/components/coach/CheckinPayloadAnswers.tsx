@@ -34,9 +34,12 @@ function pickPhoto(
 export default function CheckinPayloadAnswers({
   payload,
   showPhotos = false,
+  highlight,
 }: {
   payload: Record<string, unknown> | null | undefined;
   showPhotos?: boolean;
+  /** Chave da resposta a destacar (toque num ponto do topo do check-in). */
+  highlight?: string | null;
 }) {
   const [lightbox, setLightbox] = useState<string | null>(null);
   if (!payload) return null;
@@ -54,7 +57,7 @@ export default function CheckinPayloadAnswers({
   const sections = CHECKIN_SECTIONS.map((sec) => {
     const filled = sec.fields
       .filter((f) => !IGNORED.has(f.key))
-      .map((f) => ({ label: f.label, value: (payload as Record<string, unknown>)[f.key] }))
+      .map((f) => ({ key: f.key, label: f.label, value: (payload as Record<string, unknown>)[f.key] }))
       .filter(({ value }) => value !== undefined && value !== null && value !== "");
     return { title: sec.title, filled };
   }).filter((s) => s.filled.length > 0);
@@ -107,8 +110,12 @@ export default function CheckinPayloadAnswers({
         <div key={sec.title}>
           <p className="text-[10px] font-bold uppercase text-primary mb-1">{sec.title}</p>
           <div className="space-y-1">
-            {sec.filled.map(({ label, value }) => (
-              <div key={label} className="flex justify-between gap-3 text-xs py-0.5">
+            {sec.filled.map(({ key, label, value }) => (
+              <div
+                key={label}
+                data-field={key}
+                className={`flex justify-between gap-3 text-xs py-0.5 rounded ${highlight === key ? "bg-primary/15 ring-1 ring-primary/50 px-1" : ""}`}
+              >
                 <span className="text-muted-foreground">{label}</span>
                 <span className="font-medium text-right max-w-[60%] whitespace-pre-wrap">
                   {typeof value === "object" ? JSON.stringify(value) : String(value)}

@@ -4,6 +4,7 @@ import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
 import { redactForAI } from "../_shared/aiPrivacy.ts";
+import { POINT_FIELDS, sanitizePoints } from "../_shared/checkinPoints.ts";
 
 serve(async (req) => {
   const corsHeaders = buildCorsHeaders(req.headers.get("origin"));
@@ -61,11 +62,13 @@ serve(async (req) => {
 
     const { data: existing } = await adminClient
       .from("checkin_ai_insights")
-      .select("generated_at")
+      .select("generated_at, summary")
       .eq("check_in_id", checkInId)
       .maybeSingle();
     const checkinChangedAt = current.updated_at ?? current.submitted_at;
-    if (existing && new Date(existing.generated_at) >= new Date(checkinChangedAt)) {
+    // Resumo antigo, sem os "pontos" do topo da tela, é refeito quando pedirem de novo.
+    const temPontos = Array.isArray((existing?.summary as { pontos?: unknown } | null)?.pontos);
+    if (existing && temPontos && new Date(existing.generated_at) >= new Date(checkinChangedAt)) {
       return new Response(JSON.stringify({ ok: true, skipped: "already_up_to_date" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -98,10 +101,15 @@ serve(async (req) => {
 
     const SYSTEM_PROMPT = `Você analisa a evolução de um aluno de fitness/nutrição para o coach dele.
 Responda SOMENTE com um JSON válido, sem markdown, sem texto fora do JSON, exatamente neste formato:
-{"changes": ["..."], "hypotheses": ["..."], "alerts": ["..."]}
+{"changes": ["..."], "hypotheses": ["..."], "alerts": ["..."], "pontos": [{"area": "saude|treino|dieta|rotina", "campo": "...", "titulo": "...", "trecho": "..."}]}
 - "changes": até 5 mudanças objetivas entre o check-in atual e os anteriores (peso, medidas, sono, humor, aderência etc.).
 - "hypotheses": até 3 hipóteses técnicas plausíveis para essas mudanças.
 - "alerts": até 3 pontos que merecem atenção do coach (fadiga, baixa aderência, piora clínica). Array vazio se não houver nada relevante.
+- "pontos": até 6 dificuldades, queixas ou pedidos que o aluno ESCREVEU no check-in ATUAL, para o coach bater o olho e saber onde agir.
+  "campo" é exatamente um destes: ${POINT_FIELDS.join(", ")}.
+  "trecho" é uma cópia literal, curta, do que o aluno escreveu nesse campo (não reescreva, não corrija).
+  "titulo" tem no máximo 8 palavras e é específico (ex.: "Dificuldade de seguir o jantar", "Desconforto lombar no stiff").
+  Um assunto por ponto. Array vazio se não houver texto relevante.
 Nunca invente dado que não esteja no contexto. Seja objetivo, técnico, em português.`;
 
     const userContent = JSON.stringify({
@@ -132,7 +140,7 @@ Nunca invente dado que não esteja no contexto. Seja objetivo, técnico, em port
     }
     const aiJson = await aiRes.json();
     const raw = aiJson.choices?.[0]?.message?.content ?? "{}";
-    let parsed: { changes?: string[]; hypotheses?: string[]; alerts?: string[] };
+    let parsed: { changes?: string[]; hypotheses?: string[]; alerts?: string[]; pontos?: unknown };
     try {
       parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
     } catch {
@@ -149,6 +157,8 @@ Nunca invente dado que não esteja no contexto. Seja objetivo, técnico, em port
             changes: parsed.changes ?? [],
             hypotheses: parsed.hypotheses ?? [],
             alerts: parsed.alerts ?? [],
+            // Sem "pontos" (resposta ilegível) o próximo pedido tenta de novo.
+            ...(Array.isArray(parsed.pontos) ? { pontos: sanitizePoints(parsed.pontos, current.payload) } : {}),
           },
           generated_at: new Date().toISOString(),
         },

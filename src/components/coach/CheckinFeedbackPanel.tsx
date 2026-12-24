@@ -43,6 +43,8 @@ import { Private, PrivateImg } from "@/components/coach/PrivacyMode";
 import { triageClasses, triageLabel } from "@/lib/protocolRenewalTriage";
 import { resolveCheckinPhotos } from "@/lib/photoAnnotations";
 import CheckinPhotoCompare from "@/components/coach/CheckinPhotoCompare";
+import CheckinTriageBar from "@/components/coach/CheckinTriageBar";
+import { answerText, buildCheckinTriage, TRIAGE_TEXT_FIELDS, type TriageFeelRow } from "@/lib/checkinTriage";
 const PostureQuickDialogLazy = lazyWithRetry(() => import("@/components/coach/posture/PostureQuickDialog"));
 import { cn } from "@/lib/utils";
 import { hasCoachFeedback, pickCheckinToOpen, unansweredSinceLastReply, waitingLabel } from "@/lib/coachPending";
@@ -96,7 +98,13 @@ export default function CheckinFeedbackPanel(props: Props) {
   const [feedback, setFeedback] = useState("");
   const [sending, setSending] = useState(false);
   const [showAnamnesis, setShowAnamnesis] = useState(false);
-  const [insight, setInsight] = useState<{ changes?: string[]; hypotheses?: string[]; alerts?: string[] } | null>(null);
+  const [insight, setInsight] = useState<{ changes?: string[]; hypotheses?: string[]; alerts?: string[]; pontos?: unknown[] } | null>(null);
+  const [readingAi, setReadingAi] = useState(false);
+  // Respostas de "onde você sentiu" desde o check-in anterior (entram na triagem).
+  const [feel, setFeel] = useState<TriageFeelRow[]>([]);
+  // Resposta destacada depois de tocar num ponto do topo.
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const contextRef = useRef<HTMLDivElement | null>(null);
   const [adjustDraft, setAdjustDraft] = useState<{
     action: string;
     action_rationale: string | null;
@@ -208,6 +216,55 @@ export default function CheckinFeedbackPanel(props: Props) {
     })();
     return () => { cancelled = true; };
   }, [ci?.id]);
+
+  useEffect(() => {
+    setFeel([]);
+    setHighlight(null);
+    if (!open || !studentId || !ci?.submitted_at) return;
+    let cancelled = false;
+    (async () => {
+      const until = new Date(ci.submitted_at);
+      const since = previous?.submitted_at ?? new Date(until.getTime() - 30 * 86_400_000).toISOString();
+      const { data } = await sb
+        .from("workout_exercise_feel")
+        .select("exercise_name, felt")
+        .eq("user_id", studentId)
+        .gte("created_at", since)
+        .lte("created_at", ci.submitted_at)
+        .limit(200);
+      if (!cancelled) setFeel(Array.isArray(data) ? (data as TriageFeelRow[]) : []);
+    })();
+    return () => { cancelled = true; };
+  }, [open, studentId, ci?.id, ci?.submitted_at, previous?.submitted_at]);
+
+  const triage = useMemo(
+    () => buildCheckinTriage({ payload: ci?.payload, previousPayload: previous?.payload, aiPoints: insight?.pontos, feel }),
+    [ci, previous, insight, feel],
+  );
+  const canReadWithAi = !!ci && !Array.isArray(insight?.pontos)
+    && TRIAGE_TEXT_FIELDS.some((key) => !!answerText(ci.payload, key));
+
+  const readWithAi = async () => {
+    if (!ci?.id) return;
+    setReadingAi(true);
+    try {
+      const { error } = await supabase.functions.invoke("checkin-insight", { body: { checkInId: ci.id } });
+      if (error) throw new Error(await functionErrorMessage(error, "Não foi possível ler agora."));
+      const { data } = await sb.from("checkin_ai_insights").select("summary").eq("check_in_id", ci.id).maybeSingle();
+      setInsight(data?.summary ?? null);
+      if (!Array.isArray(data?.summary?.pontos)) toast.error("A IA não devolveu o resumo do texto. Tente de novo mais tarde.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Não foi possível ler agora.");
+    } finally {
+      setReadingAi(false);
+    }
+  };
+
+  const jumpToAnswer = (field: string) => {
+    setHighlight(field);
+    const row = contextRef.current?.querySelector(`[data-field="${field}"]`);
+    row?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  };
 
   const fmtDate = (iso: string) =>
     new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -405,7 +462,17 @@ export default function CheckinFeedbackPanel(props: Props) {
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
           </div>
         ) : (
-          <div className={cn("grid gap-4 lg:min-h-0 lg:flex-1", ci && "lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]")}>
+          <>
+          {ci && (
+            <CheckinTriageBar
+              key={ci.id}
+              items={triage}
+              onJump={jumpToAnswer}
+              onReadWithAi={canReadWithAi ? readWithAi : undefined}
+              readingAi={readingAi}
+            />
+          )}
+          <div className={cn("grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1", ci && "lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]")}>
             {/* ── Coluna esquerda: EVIDÊNCIA (fotos anterior × atual, variação, gráfico) ── */}
             {ci && (
               <div className="space-y-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
@@ -482,16 +549,7 @@ export default function CheckinFeedbackPanel(props: Props) {
 
             {/* ── Coluna direita: CONTEXTO (rola) + FEEDBACK (fixo embaixo) ── */}
             <div className="flex flex-col gap-4 lg:min-h-0">
-              <div className="space-y-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-                {/* Alerta determinístico do aluno — não depende do resumo de IA (que é
-                   best-effort e pode falhar/atrasar). Vem do campo "atencao_urgente"
-                   do Check-in (seção Identificação). */}
-                {(ci?.payload as Record<string, unknown> | null)?.atencao_urgente === "Sim" && (
-                  <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-                    <span>⚠️ O aluno sinalizou que precisa de atenção prioritária nesta quinzena.</span>
-                  </div>
-                )}
-
+              <div ref={contextRef} className="space-y-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
                 {/* Insight de IA — movido para o topo */}
                 {insight && ((insight.changes?.length ?? 0) > 0 || (insight.hypotheses?.length ?? 0) > 0 || (insight.alerts?.length ?? 0) > 0) && (
                   <div className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
@@ -587,7 +645,7 @@ export default function CheckinFeedbackPanel(props: Props) {
                   </p>
                 ) : (
                   /* Respostas completas por seção (fotos ficam de fora — já exibidas ao lado) */
-                  <CheckinPayloadAnswers payload={ci.payload} showPhotos={false} />
+                  <CheckinPayloadAnswers payload={ci.payload} showPhotos={false} highlight={highlight} />
                 )}
 
                 <Collapsible open={showAnamnesis} onOpenChange={setShowAnamnesis}>
@@ -644,7 +702,7 @@ export default function CheckinFeedbackPanel(props: Props) {
                     <select
                       value={ci?.id ?? ""}
                       onChange={(e) => selectCheckin(e.target.value)}
-                      className="flex-1 text-base md:text-xs rounded-md border border-border bg-background px-2 py-1.5"
+                      className="min-w-0 flex-1 text-base md:text-xs rounded-md border border-border bg-background px-2 py-1.5"
                       disabled={sending}
                     >
                       {allCheckins.map((c) => (
@@ -705,6 +763,7 @@ export default function CheckinFeedbackPanel(props: Props) {
               </div>
             </div>
           </div>
+          </>
         )}
 
         {/* Celular: o campo de feedback fica no fim de uma página longa (fotos,
