@@ -3,7 +3,7 @@ import { sb } from "@/integrations/supabase/untyped";
 import { fetchHandledAt } from "@/lib/coachCheckinMarks";
 import { hasCoachFeedback, unansweredSinceLastReply } from "@/lib/coachPending";
 import { queryKeys } from "@/lib/queryKeys";
-import type { MealCheckLite, SessionLite } from "@/lib/coachCycleSummary";
+import type { SessionLite } from "@/lib/coachCycleSummary";
 import { isFeltRegion, type FeelRow } from "@/lib/exerciseFeel";
 import { normalizeBusyPayload } from "@/lib/busyWeek";
 
@@ -25,7 +25,6 @@ export interface CycleSummaryData {
     firstViewedAt: string | null;
   } | null;
   sessions: SessionLite[];
-  meals: MealCheckLite[];
   /** answeredByProtocol: respondido ajustando o protocolo, sem texto de feedback. */
   lastCheckin: { id: string; submittedAt: string; answered: boolean; answeredByProtocol?: boolean; readByStudent: boolean } | null;
   notes: StudentNote[];
@@ -55,7 +54,7 @@ export function useStudentCycleSummary(studentId: string | null) {
       const mealsSinceKey = `${mealsSince.getFullYear()}-${String(mealsSince.getMonth() + 1).padStart(2, "0")}-${String(mealsSince.getDate()).padStart(2, "0")}`;
 
       const feelSince = isoDaysAgo(60);
-      const [protoRes, sessRes, mealRes, ciRes, feelRes, busyRes, handledAt] = await Promise.all([
+      const [protoRes, sessRes, ciRes, feelRes, busyRes, handledAt] = await Promise.all([
         sb.from("protocols")
           .select("id, name, payload, created_at, updated_at, student_first_viewed_at")
           .eq("student_id", studentId)
@@ -70,12 +69,6 @@ export function useStudentCycleSummary(studentId: string | null) {
           .gte("started_at", since.toISOString())
           .order("started_at", { ascending: false })
           .limit(80),
-        // Sem a regra do pacote 5 no banco o coach não lê esta tabela: volta vazio (sem erro).
-        sb.from("meal_checkins")
-          .select("date, meal_index, checked")
-          .eq("student_id", studentId)
-          .gte("date", mealsSinceKey)
-          .limit(200),
         sb.from("check_ins")
           .select("id, submitted_at, coach_feedback, feedback_read_at")
           .eq("student_id", studentId)
@@ -123,7 +116,6 @@ export function useStudentCycleSummary(studentId: string | null) {
           ? { id: p.id, name: p.name, payload: p.payload, createdAt: p.created_at, updatedAt: p.updated_at, firstViewedAt: p.student_first_viewed_at }
           : null,
         sessions: sessionRows.map((s) => ({ started_at: s.started_at, ended_at: s.ended_at, workout_key: s.workout_key ?? null, hasCompletedSets: withSets.has(s.id) })),
-        meals: ((mealRes.data ?? []) as MealCheckLite[]),
         lastCheckin: ci
           ? {
               id: ci.id,

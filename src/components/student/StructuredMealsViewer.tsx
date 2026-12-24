@@ -36,7 +36,6 @@ import {
 } from "@/lib/dietDayMode";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
-import { useMealCheckins } from "@/hooks/useMealCheckins";
 import { slug } from "@/lib/slug";
 import { localDateKey } from "@/lib/dateOnly";
 import { useStudentBusyWeek } from "@/hooks/useBusyWeek";
@@ -574,28 +573,6 @@ function MealCard({
           aria-expanded={open}
           className="flex items-center gap-3 flex-1 min-w-0 text-left"
         >
-          {onToggleChecked && (
-            <motion.span
-              role="checkbox"
-              aria-checked={!!isChecked}
-              aria-label={isChecked ? "Marcar como não feita" : "Marcar refeição como feita"}
-              onClick={(e) => { e.stopPropagation(); onToggleChecked(index); }}
-              whileTap={{ scale: 0.85 }}
-              animate={isChecked ? { scale: [1, 1.2, 1] } : { scale: 1 }}
-              transition={{ duration: 0.25 }}
-              // Área de toque de 44px (mínimo para o dedo); o círculo visível continua com 28px.
-              className="w-11 h-11 -m-2 flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <span className={cn(
-                "w-7 h-7 rounded-full border-2 flex items-center justify-center transition-colors",
-                isChecked
-                  ? "bg-emerald-500 border-emerald-500 text-black"
-                  : "border-white/20 text-white/40 hover:border-emerald-500/60",
-              )}>
-                {isChecked ? <Check className="w-4 h-4" strokeWidth={3} /> : null}
-              </span>
-            </motion.span>
-          )}
           <span className="text-xl leading-none shrink-0">{icon}</span>
           <span className="min-w-0">
             <span className="block font-bold text-foreground text-sm leading-tight truncate">
@@ -703,13 +680,12 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
   const safeData = payload || {};
   const meals: any[] = Array.isArray(safeData.meals) ? safeData.meals : [];
 
-  // Sessão do aluno para gravar meal_checkins do dia.
+  // Sessão do aluno (escolhas do dia e Semana Corrida).
   const [uid, setUid] = useState<string | null>(null);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setUid(data.session?.user?.id ?? null));
   }, []);
   const dayKey = localDateKey();
-  const { checked, toggle } = useMealCheckins(uid, dayKey, meals.length);
   // Opção de cada refeição e trocas de alimento que o aluno escolheu hoje (só no aparelho).
   const choices = useDietChoices(uid, dayKey);
 
@@ -781,7 +757,7 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
 
   // ── Refeições de Treino vs Descanso ────────────────────────────────────
   // CRÍTICO: nunca reindexar `meals`. O índice posicional original
-  // (originalIndex) é a chave usada em meal_checkins.meal_index.
+  // (originalIndex) é a chave das escolhas do dia (opção e trocas).
   const dayTypeOf = (meal: any): "all" | "training" | "rest" =>
     (meal?.day_type === "training" || meal?.day_type === "rest") ? meal.day_type : "all";
   const defaultDayType: "training" | "rest" = dayPlan.dayType;
@@ -827,29 +803,8 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
     [meals],
   );
 
-  // ── Progresso de check-in — precisa refletir só o que está VISÍVEL agora ──
-  // `checked` guarda status por índice ABSOLUTO (correto p/ persistência/Supabase),
-  // mas a barra de progresso (StickyDietBar) deve somar só sobre visibleMeals —
-  // senão o denominador conta a metade oculta do par treino/descanso e a barra
-  // nunca fecha em 100%. Reindexamos aqui só para exibição; checked/toggle
-  // continuam absolutos (não afeta a Vulnerabilidade 1).
-  const visibleCheckinStats = useMemo(() => {
-    const visibleChecked: Record<number, boolean> = {};
-    visibleMeals.forEach(({ originalIndex }, pos) => {
-      visibleChecked[pos] = !!checked[originalIndex];
-    });
-    const total = visibleMeals.length;
-    const done = Object.values(visibleChecked).filter(Boolean).length;
-    return {
-      checked: visibleChecked,
-      totalMeals: total,
-      doneCount: done,
-      progressPct: total ? Math.round((done / total) * 100) : 0,
-    };
-  }, [checked, visibleMeals]);
-
   // Índice da refeição que deve vir aberta por padrão (baseado no horário local).
-  // NÃO reordena o array — mantém a referência posicional usada por meal_checkins.
+  // NÃO reordena o array — mantém a referência posicional das escolhas do dia.
   // Se a refeição "atual" por horário cair na metade OCULTA (ex.: treino,
   // mas o aluno está vendo a visão de descanso), recalcula só entre as
   // refeições realmente visíveis para não deixar nenhum card aberto por padrão.
@@ -993,10 +948,6 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
         onCookedChange={setIsCooked}
         hasCarbCycle={hasCarbCycle}
         hasCookable={hasCookable}
-        totalMeals={visibleCheckinStats.totalMeals}
-        doneCount={visibleCheckinStats.doneCount}
-        progressPct={visibleCheckinStats.progressPct}
-        checked={visibleCheckinStats.checked}
       />
 
       {/* Grid de refeições */}
@@ -1011,8 +962,6 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
             highPct={highPct}
             lowPct={lowPct}
             supplements={safeData.supplements}
-            isChecked={!!checked[originalIndex]}
-            onToggleChecked={uid ? toggle : undefined}
             isCurrent={originalIndex === currentMealIndex}
             hasPair={!!meal?.pairId && validPairIds.has(meal.pairId)}
             isRestDay={dayTypeOf(meal) === "rest"}

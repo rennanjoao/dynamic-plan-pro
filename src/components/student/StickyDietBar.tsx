@@ -37,11 +37,6 @@ interface StickyDietBarProps {
   onCookedChange: (v: boolean) => void;
   hasCarbCycle: boolean;
   hasCookable: boolean;
-  /** Progresso opcional de refeições feitas (pérolas à direita). */
-  totalMeals?: number;
-  doneCount?: number;
-  progressPct?: number;
-  checked?: Record<number, boolean>;
 }
 
 const CARB_OPTIONS = [
@@ -113,39 +108,6 @@ function CookedGroup({ isCooked, onCookedChange }: { isCooked: boolean; onCooked
   );
 }
 
-function ProgressGroup({
-  totalMeals,
-  doneCount,
-  progressPct,
-  checked,
-}: {
-  totalMeals: number;
-  doneCount: number;
-  progressPct: number;
-  checked: Record<number, boolean>;
-}) {
-  return (
-    <div
-      className="flex items-center gap-1 shrink-0 ml-auto"
-      title={`${doneCount}/${totalMeals} refeições feitas (${progressPct}%)`}
-      aria-label={`Progresso de refeições: ${doneCount} de ${totalMeals}`}
-    >
-      {Array.from({ length: totalMeals }).map((_, i) => (
-        <span
-          key={i}
-          className={cn(
-            "w-2 h-2 rounded-full border transition-colors shrink-0",
-            checked[i] ? "bg-primary/10 border-primary/30" : "bg-transparent border-border/60",
-          )}
-        />
-      ))}
-      <span className="text-[11px] font-bold text-primary tabular-nums ml-1 shrink-0">
-        {doneCount}/{totalMeals}
-      </span>
-    </div>
-  );
-}
-
 export default function StickyDietBar({
   carbMode,
   onCarbChange,
@@ -153,13 +115,8 @@ export default function StickyDietBar({
   onCookedChange,
   hasCarbCycle,
   hasCookable,
-  totalMeals = 0,
-  doneCount = 0,
-  progressPct = 0,
-  checked = {},
 }: StickyDietBarProps) {
-  const hasProgress = totalMeals > 0;
-  const hasSecondaryRow = hasCookable || hasProgress;
+  const hasSecondaryRow = hasCookable;
 
   // Se não há nenhum controle para mostrar, não renderiza a barra
   if (!hasCarbCycle && !hasSecondaryRow) return null;
@@ -184,13 +141,10 @@ export default function StickyDietBar({
           <div className="hidden sm:block w-px h-6 bg-border shrink-0" />
         )}
 
-        {/* ── Cru/Cozido + progresso — linha própria no mobile, sm:shrink-0 pra não competir com o carbo ── */}
+        {/* ── Cru/Cozido — linha própria no mobile, sm:shrink-0 pra não competir com o carbo ── */}
         {hasSecondaryRow && (
           <div className="flex items-center gap-2 sm:shrink-0">
             {hasCookable && <CookedGroup isCooked={isCooked} onCookedChange={onCookedChange} />}
-            {hasProgress && (
-              <ProgressGroup totalMeals={totalMeals} doneCount={doneCount} progressPct={progressPct} checked={checked} />
-            )}
           </div>
         )}
       </div>

@@ -63,6 +63,8 @@ const h = vi.hoisted(() => {
         return c;
       },
       lt: (_col: string, v: string) => { q.lt = v; return c; },
+      gte: () => c,
+      lte: () => c,
       order: () => c,
       limit: (n: number) => { q.limit = n; return c; },
       maybeSingle: () => Promise.resolve(resolve(table, q)),
@@ -186,5 +188,22 @@ describe("CheckinFeedbackPanel", () => {
     expect(await screen.findByText("DIALOGO_HISTORICO")).toBeInTheDocument();
     expect(screen.queryByText(/Histórico de feedbacks/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Baixar selecionados/)).not.toBeInTheDocument();
+  });
+
+  it("topo do check-in: mostra os pontos por gravidade e leva à resposta; a IA só é chamada no toque", async () => {
+    h.reset([
+      h.mk("c3", "2026-10-26T12:00:00Z", 80, {
+        payload: { atencao_urgente: "Sim", stress: "Alto", dieta_dificuldade: "O jantar é o mais difícil" },
+      }),
+    ]);
+    renderPanel();
+    const bar = await screen.findByTestId("checkin-triage");
+    const rows = bar.querySelectorAll("button[data-severity]");
+    expect(rows[0]).toHaveTextContent("Pediu atenção prioritária");
+    expect(rows[0]).toHaveAttribute("data-severity", "alta");
+    expect(bar).toHaveTextContent("O jantar é o mais difícil");
+    expect(h.invoke).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("triage-ai"));
+    expect(h.invoke).toHaveBeenCalledWith("checkin-insight", { body: { checkInId: "c3" } });
   });
 });

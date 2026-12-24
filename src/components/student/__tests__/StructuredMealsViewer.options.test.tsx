@@ -20,10 +20,6 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-vi.mock("@/hooks/useMealCheckins", () => ({
-  useMealCheckins: () => ({ checked: [], toggle: vi.fn(), doneCount: 0, progressPct: 0 }),
-}));
-
 const food = (name: string, weight: string, extra: Record<string, unknown> = {}) => ({
   name, baseName: name, isTaco: true, weight, ...extra,
 });
