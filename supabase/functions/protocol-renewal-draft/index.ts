@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildCorsHeaders } from "../_shared/cors.ts";
+import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { hasAestheticTags } from "../_shared/photoAnalysisLogic.ts";
 import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
 
@@ -59,7 +60,10 @@ serve(async (req) => {
     const studentId = checkIn.student_id as string;
 
     const { data: isAdmin } = await adminClient.rpc("has_role", { _user_id: user.id, _role: "admin" });
-    let allowed = !!isAdmin;
+    // A própria aluna dispara a triagem ao enviar o check-in (CheckIn.tsx). O rascunho
+    // é só do coach: para ela a resposta é sempre um "ok", sem nenhum conteúdo.
+    const soDisparo = user.id === studentId && !isAdmin;
+    let allowed = soDisparo || !!isAdmin;
     if (!allowed) {
       const { data: link } = await adminClient
         .from("coach_students")
@@ -71,6 +75,16 @@ serve(async (req) => {
     }
     if (!allowed) throw new Error("Acesso negado");
 
+    const responder = (body: Record<string, unknown>) =>
+      new Response(JSON.stringify(soDisparo ? { ok: true } : body), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+
+    // Aluno pausado pelo coach: o envio dele não gasta análise.
+    if (await skipAiForPausedStudent(adminClient, studentId, user.id)) {
+      return responder({ ok: true, skipped: "aluno_pausado" });
+    }
+
     // Idempotência — não chama a IA de novo se o rascunho já é mais novo que o check-in.
     const { data: existente } = await adminClient
       .from("checkin_ai_adjustment_draft")
@@ -78,7 +92,7 @@ serve(async (req) => {
       .eq("check_in_id", checkInId)
       .maybeSingle();
     if (existente && new Date(existente.generated_at) >= new Date(checkIn.updated_at ?? checkIn.submitted_at)) {
-      return new Response(JSON.stringify({
+      return responder({
         ok: true,
         cached: true,
         acao: existente.action,
@@ -86,7 +100,7 @@ serve(async (req) => {
         estrategia_identificada: existente.estrategia_identificada ?? "",
         resumo: existente.resumo ?? "",
         sugestoes: existente.sugestoes ?? [],
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      });
     }
 
     const [{ data: protocolo }, { data: checkins }, { data: anamnese }, { data: insight }, { data: fotoAnalise }, { data: mealCheckins }] = await Promise.all([
@@ -432,9 +446,7 @@ Regras:
       generated_at: new Date().toISOString(),
     }, { onConflict: "check_in_id" });
 
-    return new Response(JSON.stringify({ ok: true, protocolId, ...resultado }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return responder({ ok: true, protocolId, ...resultado });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Erro desconhecido";
     console.error("[protocol-renewal-draft]", message);
