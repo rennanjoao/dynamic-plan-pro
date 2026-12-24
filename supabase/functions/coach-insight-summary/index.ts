@@ -17,7 +17,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
-import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
+import { groqChat, groqErrorMessage, jsonSlice } from "../_shared/groq.ts";
 import { redactForAI } from "../_shared/aiPrivacy.ts";
 
 type Situacao = "boa" | "atencao" | "risco" | "dados_insuficientes";
@@ -173,7 +173,7 @@ Responda SOMENTE com JSON válido, sem markdown:
       if (anaRes.ok) {
         const j = await anaRes.json();
         try {
-          ana = JSON.parse((j.choices?.[0]?.message?.content ?? "{}").replace(/```json|```/g, "").trim());
+          ana = JSON.parse(jsonSlice(j.choices?.[0]?.message?.content ?? "{}"));
         } catch {
           console.error("[coach-insight-summary] anamnese: resposta não-JSON");
         }
@@ -287,7 +287,7 @@ Nunca gere uma nota, score ou porcentagem. A decisão final é sempre do coach.`
     const raw = aiJson.choices?.[0]?.message?.content ?? "{}";
     let parsed: { resumo?: string; observacoes?: string[]; interpretacao?: string; sugestao?: string };
     try {
-      parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      parsed = JSON.parse(jsonSlice(raw));
     } catch {
       console.error("[coach-insight-summary] resposta não-JSON do modelo:", raw);
       parsed = { resumo: "", observacoes: [], interpretacao: "", sugestao: "" };

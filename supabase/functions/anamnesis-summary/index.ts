@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
-import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
+import { groqChat, groqErrorMessage, jsonSlice } from "../_shared/groq.ts";
 
 const FREE_TEXT_FIELDS = [
   "objetivos", "profissao", "atividades", "lesoes", "remedios", "drogas",
@@ -99,7 +99,7 @@ Nunca invente informação que não esteja no texto do aluno.`;
     const raw = aiJson.choices?.[0]?.message?.content ?? "{}";
     let parsed: { summary?: string; flags?: Record<string, unknown> };
     try {
-      parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      parsed = JSON.parse(jsonSlice(raw));
     } catch {
       console.error("[anamnesis-summary] resposta não-JSON do modelo:", raw);
       parsed = { summary: "", flags: {} };

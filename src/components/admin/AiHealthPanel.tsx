@@ -1,5 +1,5 @@
 // src/components/admin/AiHealthPanel.tsx
-// Admin > IA: testa as 3 chaves do Groq com um clique (function ai-health) e
+// Admin > IA: testa as chaves do Groq com um clique (function ai-health) e
 // explica em português o que está errado — chave faltando, chave recusada,
 // conta sem crédito ou modelo descontinuado. A chave nunca aparece aqui.
 

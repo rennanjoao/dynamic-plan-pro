@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildCorsHeaders } from "../_shared/cors.ts";
 import { reconcileDraft } from "../_shared/macroReconcile.ts";
-import { groqChat, groqErrorMessage } from "../_shared/groq.ts";
+import { groqChat, groqErrorMessage, jsonSlice } from "../_shared/groq.ts";
 import { redactForAI } from "../_shared/aiPrivacy.ts";
 
 const GOALS = ["hipertrofia", "emagrecer", "recomposicao", "manter"] as const;
@@ -201,7 +201,7 @@ Responda SOMENTE com um JSON válido, sem markdown, exatamente neste formato:
 
     let parsed: Record<string, unknown> = {};
     try {
-      parsed = JSON.parse(String(raw).replace(/```json|```/g, "").trim());
+      parsed = JSON.parse(jsonSlice(raw));
     } catch {
       parsed = {};
     }

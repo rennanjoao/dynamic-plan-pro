@@ -14,7 +14,6 @@ import { groqRequest, modelChain, summarizeKeyCheck } from "../_shared/groqLogic
 const KEYS = [
   { name: "GROQ_API_KEY_EVAL", uso: "Avaliações, rascunhos e análises do coach (inclui fotos)", vision: true },
   { name: "GROQ_API_KEY_STUDENTS", uso: "Chat das alunas e chat do site", vision: false },
-  { name: "GROQ_API_KEY_REMINDERS", uso: "Mensagem motivacional do dia", vision: false },
 ] as const;
 
 serve(async (req) => {

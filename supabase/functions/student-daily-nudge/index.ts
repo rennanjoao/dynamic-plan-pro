@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { skipAiForPausedStudent } from "../_shared/studentPause.ts";
 import { buildCorsHeaders } from "../_shared/cors.ts";
-import { groqChat } from "../_shared/groq.ts";
+import { dailyNudge } from "../_shared/dailyNudge.ts";
 
 const WEEKDAYS_ORDER = [
   { key: "dom", label: "Domingo" }, { key: "seg", label: "Segunda" },
@@ -19,8 +19,6 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY_REMINDERS");
-    if (!GROQ_API_KEY) throw new Error("GROQ_API_KEY_REMINDERS is not configured");
 
     const authHeader = req.headers.get("Authorization");
     const userClient = createClient(supabaseUrl, anonKey, {
@@ -32,7 +30,7 @@ serve(async (req) => {
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const studentId = user.id; // sempre o próprio usuário — sem parâmetro cruzável.
 
-    // Aluno pausado pelo coach: sem recado do dia (não gasta IA).
+    // Aluno pausado pelo coach: sem recado do dia.
     if (await skipAiForPausedStudent(adminClient, studentId, user.id)) {
       return new Response(JSON.stringify({ ok: true, message: null, cached: false, skipped: true }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -82,10 +80,9 @@ serve(async (req) => {
     const workouts = (payload.workouts as Array<Record<string, unknown>>) || [];
     const weekdayKey = WEEKDAYS_ORDER[hoje.getUTCDay()].key;
     const treinoHojeKey = weekDays[weekdayKey];
-    const planoHoje = !treinoHojeKey || treinoHojeKey === "REST"
-      ? { tipo: "descanso" as const }
+    const treino = !treinoHojeKey || treinoHojeKey === "REST"
+      ? null
       : {
-          tipo: "treino" as const,
           letra: treinoHojeKey,
           foco: (workouts.find((w) => String(w.key) === treinoHojeKey)?.focus as string) || null,
         };
@@ -93,50 +90,11 @@ serve(async (req) => {
     const treinouHoje = (logs ?? []).some((l) => l.completed_at?.slice(0, 10) === todayStr);
     const ultimoTreino = logs?.[0]?.completed_at ? String(logs[0].completed_at).slice(0, 10) : null;
 
-    const SYSTEM_PROMPT = `Você escreve um recado curto (1-2 frases, no máximo 240 caracteres), em português,
-pra motivar um aluno de fitness quando ele abre o app hoje.
-Responda APENAS com o texto do recado, sem aspas, sem markdown, sem preâmbulo.
-Regras:
-- Use o plano de hoje (treino específico ou descanso) como base do recado.
-- Se treinouHoje for true, parabenize objetivamente, não repita instrução de treinar.
-- Se for dia de descanso, não sugira treinar — reforce a importância do descanso.
-- Tom direto e caloroso, nunca performático ou dramático.
-- Nunca dê conselho médico ou diagnóstico.
-- Nunca mencione dor, lesão, saúde, medicação, peso, corpo ou aparência — fale só do plano de hoje e da constância.
-- Não invente números ou fatos que não estejam no contexto fornecido.`;
-
-    const userContent = JSON.stringify({
-      planoHoje,
-      treinouHoje,
-      ultimoTreinoRegistrado: ultimoTreino,
-    });
-
-    const aiRes = await groqChat({
-      apiKey: GROQ_API_KEY,
-      label: "student-daily-nudge",
-      body: {
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userContent },
-        ],
-        stream: false,
-        temperature: 0.6,
-        // A frase final é curta (cortada em 300 caracteres). Um teto baixo evita
-        // estourar o limite de tokens de saída por minuto do provedor (429).
-        max_tokens: 160,
-        reasoning_effort: "none",
-      },
-    }).then((r) => r.response);
-    if (!aiRes.ok) {
-      const t = await aiRes.text().catch(() => "");
-      console.error("[student-daily-nudge] IA indisponível", aiRes.status, t);
-      // Mensagem motivacional é opcional: nunca derruba a tela do aluno.
-      return new Response(JSON.stringify({ ok: true, message: null, cached: false, skipped: true }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    const aiJson = await aiRes.json();
-    const message = String(aiJson?.choices?.[0]?.message?.content ?? "").trim().slice(0, 300);
+    // Sem semana montada não dá para dizer se é treino ou descanso: fica sem recado.
+    const semPlano = Object.keys(weekDays).length === 0;
+    const message = semPlano && !treinouHoje
+      ? ""
+      : dailyNudge({ treino, treinouHoje, ultimoTreino, hoje: todayStr, semente: studentId }).slice(0, 300);
 
     if (message) {
       await adminClient
