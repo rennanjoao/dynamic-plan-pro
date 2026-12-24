@@ -155,6 +155,13 @@
       "when": 1798106957462,
       "tag": "0021_checkin_marcas_do_coach",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798108248613,
+      "tag": "0022_apply_checkin_marcas_do_coach",
+      "breakpoints": true
     }
   ]
 }

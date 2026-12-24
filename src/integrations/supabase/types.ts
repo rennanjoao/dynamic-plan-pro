@@ -1317,7 +1317,9 @@ export type Database = {
           deactivated_by: string | null
           ended_at: string | null
           exempt_reason: string | null
+          feedback_handled_at: string | null
           feedback_interval_days: number | null
+          feedback_snoozed_until: string | null
           id: string
           is_exempt: boolean
           last_protocol_email_at: string | null
@@ -1340,7 +1342,9 @@ export type Database = {
           deactivated_by?: string | null
           ended_at?: string | null
           exempt_reason?: string | null
+          feedback_handled_at?: string | null
           feedback_interval_days?: number | null
+          feedback_snoozed_until?: string | null
           id?: string
           is_exempt?: boolean
           last_protocol_email_at?: string | null
@@ -1362,7 +1366,9 @@ export type Database = {
           deactivated_by?: string | null
           ended_at?: string | null
           exempt_reason?: string | null
+          feedback_handled_at?: string | null
           feedback_interval_days?: number | null
+          feedback_snoozed_until?: string | null
           id?: string
           is_exempt?: boolean
           last_protocol_email_at?: string | null
