@@ -60,7 +60,8 @@ export default function StudentActivityTracker() {
         flush();
       }
     };
-    const interval = window.setInterval(flush, 60_000);
+    // Minimizado não grava de minuto em minuto: a saída já foi registrada ao esconder.
+    const interval = window.setInterval(() => { if (document.visibilityState === "visible") flush(); }, 60_000);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", flush);
 

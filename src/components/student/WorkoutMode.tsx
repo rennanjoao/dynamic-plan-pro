@@ -48,6 +48,8 @@ import { effortLabel, toExerciseKey } from "@/lib/workoutTypes";
 import { useExerciseGif, usePreloadExerciseGif } from "@/hooks/useExerciseGif";
 import { isMobilityExercise } from "@/lib/protocolSchema";
 import { FELT_OPTIONS, isGluteFocusExercise, type FeltRegion } from "@/lib/exerciseFeel";
+import PainReportButton from "@/components/student/PainReportButton";
+import { painLine, sessionNote, type PainReport } from "@/lib/painReport";
 import { coachBy, coachTo } from "@/lib/coachWords";
 import { parseExerciseNotes } from "@/lib/parseExerciseNotes";
 import { ExerciseVideoSheet } from "./ExerciseVideoSheet";
@@ -236,6 +238,8 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
   const [swapMap, setSwapMap] = useState<Record<string, { name: string; gifKey?: string }>>(_saved?.swapMap ?? {});
   // "Onde você sentiu?" por exercício (chave do exercício na tela).
   const [feltMap, setFeltMap] = useState<Record<string, FeltRegion>>(_saved?.feltMap ?? {});
+  // "Senti dor" avisados neste treino (também vão na anotação final).
+  const [painReports, setPainReports] = useState<PainReport[]>(_saved?.painReports ?? []);
   const [showSwap, setShowSwap] = useState(false);
   const [swapLoading, setSwapLoading] = useState(false);
   const [swapGroup, setSwapGroup] = useState<MuscleGroup | null>(null);
@@ -414,6 +418,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
       try { localStorage.removeItem(storageKey); } catch { /* noop */ }
       setSetDataMap({});
       setFeltMap({});
+      setPainReports([]);
     };
 
     const rebuildFromServer = (activeSessionId: string) => {
@@ -503,8 +508,8 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
   }, [userId, day?.key]);
 
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify({ activeWeek, completed, setDataMap, swapMap, feltMap, sessionId: session.sessionId, startedAt, restBaseSec, restSegStartedAt }));
-  }, [activeWeek, completed, setDataMap, swapMap, feltMap, session.sessionId, startedAt, restBaseSec, restSegStartedAt]);
+    localStorage.setItem(storageKey, JSON.stringify({ activeWeek, completed, setDataMap, swapMap, feltMap, painReports, sessionId: session.sessionId, startedAt, restBaseSec, restSegStartedAt }));
+  }, [activeWeek, completed, setDataMap, swapMap, feltMap, painReports, session.sessionId, startedAt, restBaseSec, restSegStartedAt]);
 
   const handleFelt = useCallback(async (region: FeltRegion) => {
     const name = currentEx?.name;
@@ -518,6 +523,17 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentEx?.name, currentExKey, session.registerExerciseFeel]);
+
+  const handlePain = (report: PainReport) => {
+    setPainReports((prev) => [...prev, report]);
+    toast.success(`Anotado. O aviso vai ${coachTo(coachName)}.`);
+    if (!coachId) return;
+    void session.reportPain(report.exercise, {
+      coachId,
+      studentName: studentName ?? "Aluno",
+      message: `${painLine(report)} Treino ${day?.key ?? ""}.`,
+    }).catch((err) => console.warn("[WorkoutMode] aviso de dor pendente:", err));
+  };
 
   const openSwapDialog = useCallback(async () => {
     setShowSwap(true);
@@ -851,7 +867,7 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
         periodizationWeek: isPeriodizationOn ? activeWeek : undefined,
         sleepQuality: pwSleep,
         generalFeeling: pwFeeling,
-        notes: pwNote.trim() ? pwNote.trim().slice(0, 500) : undefined,
+        notes: sessionNote(painReports, pwNote),
       });
       try { localStorage.removeItem(storageKey); } catch { /* noop */ }
       setShowPostWorkoutMetrics(false);
@@ -1191,6 +1207,13 @@ export default function WorkoutMode({ workouts, userId, coachId, coachName, team
                   })}
                 </div>
               </div>
+            )}
+            {coachId && currentEx?.name && (
+              <PainReportButton
+                exerciseName={currentEx.name}
+                reported={painReports.filter((p) => p.exercise === currentEx.name)}
+                onReport={handlePain}
+              />
             )}
           </motion.div>
         )}

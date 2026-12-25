@@ -80,6 +80,7 @@ import StudentProtocolPreview from "./StudentProtocolPreview";
 import TemplateLibraryDialog from "./TemplateLibraryDialog";
 import CopyProtocolDialog from "./CopyProtocolDialog";
 import { buildSaveProtocolArgs } from "@/lib/protocolSave";
+import { changedElsewhere, readDraftVersion } from "@/lib/draftConflict";
 import { pruneOrphanWeekDays } from "@/lib/weekDaysOps";
 import { MacrosTab } from "./protocol-builder/MacrosTab";
 import { GuidelinesTab } from "./protocol-builder/GuidelinesTab";
@@ -304,7 +305,14 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
   const [isAutosaving, setIsAutosaving] = useState(false);
   const [pendingOpen, setPendingOpen] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
-  const [revision, setRevision] = useState(0);
+  // Versão publicada e gravação do rascunho que ESTE aparelho conhece. Em ref:
+  // o autosave agendado precisa ler o valor de agora, não o do render antigo.
+  const revisionRef = useRef(0);
+  const draftStampRef = useRef<string | null>(null);
+  // Outro aparelho gravou depois: o autosave para até o coach escolher.
+  const conflictRef = useRef(false);
+  const publishingRef = useRef(false);
+  const [conflictOpen, setConflictOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"published" | "dirty" | "saving" | "draft" | "conflict" | "error">("published");
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -382,9 +390,11 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
     supabase.auth.getSession().then(({ data }) => {   const id = data.session?.user?.id ?? null;   setCoachId(id);   loadCoachProfile(id); });
   }, []);
 
-  const { data: existing, isLoading } = useQuery({
+  const { data: existing, isLoading, refetch: refetchProtocol } = useQuery({
     queryKey: ["protocol-builder", studentId],
     enabled: !!studentId,
+    // Sem cache ao sair: reabrir a aluna sempre lê o rascunho mais novo.
+    gcTime: 0,
     queryFn: async () => {
       const { data, error } = await sb
         .from("protocols")
@@ -398,11 +408,15 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
       if (!data) return null;
       const { data: draft, error: draftError } = await sb
         .from("protocol_drafts")
-        .select("payload")
+        .select("payload, updated_at")
         .eq("protocol_id", data.id)
         .maybeSingle();
       if (draftError) throw draftError;
-      return { ...(data as ProtocolRow), persisted_draft: (draft?.payload as ProtocolPayload | undefined) ?? null };
+      return {
+        ...(data as ProtocolRow),
+        persisted_draft: (draft?.payload as ProtocolPayload | undefined) ?? null,
+        draft_updated_at: (draft?.updated_at as string | undefined) ?? null,
+      };
     },
   });
 
@@ -438,7 +452,9 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
       setProtocolId(existing.id);
       setName(existing.name || `Protocolo — ${studentName}`);
       setActive(existing.active ?? true);
-      setRevision(existing.revision ?? 0);
+      revisionRef.current = existing.revision ?? 0;
+      draftStampRef.current = existing.draft_updated_at;
+      conflictRef.current = false;
       // Se houver rascunho salvo, retomar dele; senão, usar o payload publicado.
       const draftParsed = existing.persisted_draft
         ? ProtocolPayloadSchema.safeParse(existing.persisted_draft)
@@ -568,16 +584,82 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
     setSetupOpen(true);
   }
 
+  // ─── Mesmo protocolo em dois aparelhos ─────────────────────────────────
+  async function editedElsewhere() {
+    if (!isEditMode || !protocolId) return false;
+    const server = await readDraftVersion(sb, protocolId);
+    return changedElsewhere({ revision: revisionRef.current, draftStamp: draftStampRef.current }, server);
+  }
+
+  async function rememberDraftStamp() {
+    if (!protocolId) return;
+    try {
+      draftStampRef.current = (await readDraftVersion(sb, protocolId)).draftStamp;
+    } catch (e) {
+      console.warn("[rascunho] não consegui ler o horário da gravação", e);
+    }
+  }
+
+  function openConflict() {
+    conflictRef.current = true;
+    setSaveStatus("conflict");
+    setConflictOpen(true);
+  }
+
+  /** Troca o que está na tela pela versão mais nova; dá para voltar atrás. */
+  async function loadNewerVersion() {
+    setConflictOpen(false);
+    const mine = payloadRef.current;
+    const wasDirty = isDirty;
+    const snapshot = previousPayloadRef.current;
+    previousPayloadRef.current = null;
+    setIsDirty(false);
+    const { error } = await refetchProtocol();
+    if (error) {
+      // Sem conexão: o que está na tela continua valendo como não salvo.
+      previousPayloadRef.current = snapshot;
+      setIsDirty(wasDirty);
+      toast.error("Não consegui carregar a versão nova. Tente de novo.");
+      return;
+    }
+    toast.success("Versão nova carregada", {
+      duration: 20_000,
+      action: mine ? { label: "Voltar para a minha", onClick: () => updatePayload(mine) } : undefined,
+    });
+  }
+
+  /** O coach escolheu a versão deste aparelho: ela vira o rascunho atual. */
+  async function keepMyVersion() {
+    setConflictOpen(false);
+    if (!protocolId) return;
+    try {
+      const server = await readDraftVersion(sb, protocolId);
+      revisionRef.current = server.revision ?? revisionRef.current;
+      draftStampRef.current = server.draftStamp;
+      conflictRef.current = false;
+      setIsDirty(true);
+      await performAutosave();
+      if (!conflictRef.current) toast.success("Mantida a sua versão, salva como rascunho");
+    } catch (e) {
+      console.error("[rascunho] manter a minha falhou", e);
+      toast.error("Não consegui salvar a sua versão. Tente de novo.");
+    }
+  }
+
   // ─── Autosave na área privada de rascunhos ─────────────────────────────
   // Só roda em modo edição de um protocolo já existente. Nunca toca em `payload`.
   async function performAutosave() {
     if (!isEditMode || !protocolId) return;
     const current = payloadRef.current;
     if (!current) return;
+    if (conflictRef.current) { setSaveStatus("conflict"); return; }
+    if (publishingRef.current) return;
     setIsAutosaving(true);
     setSaveStatus("saving");
     const task = async () => {
       try {
+      if (conflictRef.current) return;
+      if (await editedElsewhere()) { openConflict(); return; }
       const parsed = ProtocolPayloadSchema.parse(current);
       if (!coachId) throw new Error("Coach não identificado");
       const { data, error } = await sb.rpc("save_protocol_with_plan", buildSaveProtocolArgs({
@@ -588,18 +670,20 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
         payload: parsed,
         active,
         asDraft: true,
-        expectedRevision: revision,
+        expectedRevision: revisionRef.current,
       }));
       if (error) throw error;
       const result = Array.isArray(data) ? data[0] : data;
-      if (result?.revision != null) setRevision(result.revision);
+      if (result?.revision != null) revisionRef.current = result.revision;
+      await rememberDraftStamp();
       setLastAutosavedAt(new Date());
       setHasDraft(true);
       setSaveStatus("draft");
     } catch (e) {
       console.error("[autosave] falhou", e);
-      const message = e instanceof Error ? e.message : String(e);
-      setSaveStatus(message.includes("revision conflict") ? "conflict" : "error");
+      const message = (e as { message?: string })?.message ?? String(e);
+      if (message.includes("revision conflict")) openConflict();
+      else setSaveStatus("error");
     } finally {
       setIsAutosaving(false);
     }
@@ -653,6 +737,16 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
     }
     if (isEditMode) {
       await flushAutosave();
+      if (conflictRef.current && isDirty) {
+        setConflictOpen(false);
+        const leave = await confirm({
+          title: "Sair sem salvar?",
+          description: "O que você mudou aqui ainda não foi salvo, porque o protocolo também mudou em outro lugar.",
+          confirmLabel: "Sair sem salvar",
+          destructive: true,
+        });
+        if (!leave) { setConflictOpen(true); return false; }
+      }
     } else if (payload && isDirty) {
       try { localStorage.setItem(localDraftKey, JSON.stringify({ name, payload, savedAt: Date.now() })); } catch { /* quota/privado */ }
       if (coachId && studentId && !remoteDraftClosedRef.current) void saveRemoteNewDraft(coachId, studentId, { name, payload });
@@ -692,6 +786,8 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
       if (error) throw error;
       const publishedParsed = ProtocolPayloadSchema.safeParse(existing.payload);
       if (publishedParsed.success) setPayload(publishedParsed.data);
+      draftStampRef.current = null;
+      conflictRef.current = false;
       setHasDraft(false);
       setIsDirty(false);
       setLastAutosavedAt(null);
@@ -910,6 +1006,9 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
     setSaveStatus("saving");
     try {
       await saveChainRef.current;
+      publishingRef.current = true;
+      // Publicar apaga o rascunho: confere antes se outro aparelho mexeu.
+      if (conflictRef.current || await editedElsewhere()) { openConflict(); return; }
       const parsed = ProtocolPayloadSchema.parse(payload);
       if (!coachId) throw new Error("Coach não identificado");
       // O snapshot em `protocol_versions` (payload anterior + próxima versão) agora
@@ -930,11 +1029,13 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
         payload: parsed,
         active: publishActive,
         asDraft: !!opts.asDraft,
-        expectedRevision: revision,
+        expectedRevision: revisionRef.current,
       }));
       if (rpcError) throw rpcError;
       const savedResult = Array.isArray(savedId) ? savedId[0] : savedId;
-      if (savedResult?.revision != null) setRevision(savedResult.revision);
+      if (savedResult?.revision != null) revisionRef.current = savedResult.revision;
+      if (opts.asDraft) await rememberDraftStamp();
+      else draftStampRef.current = null;
       // Salvou no banco com sucesso → o rascunho local não é mais necessário.
       if (localDraftTimerRef.current) clearTimeout(localDraftTimerRef.current);
       clearLocalDraft();
@@ -1043,15 +1144,17 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
       lastSaveOkRef.current = true;
       setIsDirty(false);
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Erro ao salvar";
+      const message = (e as { message?: string })?.message ?? "Erro ao salvar";
       if (message.includes("revision conflict")) {
-        setSaveStatus("conflict");
-        toast.error("Conflito de edição: recarregue a versão mais recente antes de publicar.");
+        openConflict();
       } else {
         setSaveStatus("error");
         toast.error(message);
       }
-    } finally { setSaving(false); }
+    } finally {
+      publishingRef.current = false;
+      setSaving(false);
+    }
   }
 
   // Botão "Publicar": com check-in esperando resposta, pergunta se o coach quer
@@ -1603,6 +1706,23 @@ export default function ProtocolBuilder({ studentId, studentName, registerLeaveG
           />
         </Suspense>
       )}
+
+      <AlertDialog open={conflictOpen} onOpenChange={setConflictOpen}>
+        <AlertDialogContent data-testid="draft-conflict-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Este protocolo mudou em outro lugar</AlertDialogTitle>
+            <AlertDialogDescription>
+              Outro aparelho (ou outra tela) salvou uma versão mais nova depois que você abriu esta.
+              Nada foi sobrescrito: escolha qual manter.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel>Decidir depois</AlertDialogCancel>
+            <Button variant="outline" onClick={() => void loadNewerVersion()}>Ver a versão nova</Button>
+            <AlertDialogAction onClick={() => void keepMyVersion()}>Manter a minha</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={askFeedbackOpen} onOpenChange={setAskFeedbackOpen}>
         <AlertDialogContent data-testid="ask-feedback-dialog">

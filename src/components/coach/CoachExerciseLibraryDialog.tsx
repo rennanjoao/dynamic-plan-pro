@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, Search, Mail, CheckCircle2, Check, LayoutGrid, List, Maximize2, X } from "lucide-react";
 import { listAllLibraryExercises } from "@/lib/exerciseLibrary";
 import { MUSCLE_GROUP_LABELS, MUSCLE_GROUP_OPTIONS, type MuscleGroup } from "@/lib/muscleGroupClassifier";
-import { toExerciseKey } from "@/lib/workoutTypes";
+import { scoreExerciseName } from "@/lib/exerciseSearch";
 import { cn } from "@/lib/utils";
 
 export interface LibraryPickItem {
@@ -84,8 +84,7 @@ export function CoachExerciseLibraryDialog({
     const byGroup = group === "all" ? all : all.filter((i) => i.primaryMuscleGroup === group);
     const q = query.trim();
     if (!q) return byGroup;
-    const needle = toExerciseKey(q);
-    return byGroup.filter((item) => toExerciseKey(item.displayName).includes(needle) || toExerciseKey(item.key).includes(needle));
+    return byGroup.filter((item) => scoreExerciseName(q, [item.displayName, item.key]) >= 0);
   }, [all, query, group]);
 
   useEffect(() => { setLimit(PAGE); }, [query, group, view]);

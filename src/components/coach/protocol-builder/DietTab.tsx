@@ -2,7 +2,8 @@
  * DietTab.tsx — aba "Dieta" do ProtocolBuilder.
  * Extraído de ProtocolBuilder.tsx sem alteração de comportamento.
  */
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { buildFoodAlerts } from "@/lib/foodAlerts";
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
 import { Card } from "@/components/ui/card";
@@ -22,9 +23,11 @@ import { toast } from "sonner";
 import {
   Plus, Trash2, ChevronDown, ChevronUp, Copy, BookmarkPlus, Library, UtensilsCrossed, Pill,
   ArrowUp, ArrowDown, Eye, AlertCircle, Sparkles, CheckCircle2, Loader2, TrendingUp,
-  Wand2, GripVertical, MoreHorizontal, X,
+  Wand2, GripVertical, MoreHorizontal, X, ArrowLeftRight,
 } from "lucide-react";
 import { toIndependentMeal } from "@/lib/mealCopy";
+import type { SwapResult } from "@/lib/mealSwapAdjust";
+import { SwapMealDialog } from "./SwapMealDialog";
 import { DietTemplateQuickPicker } from "@/components/coach/DietTemplateQuickPicker";
 import { ModelsMenu } from "./ModelsMenu";
 import {
@@ -73,6 +76,9 @@ const emptySwap = () => ({ name: "", baseName: "", weight: "", rawWeight: 0, coo
  * coach não mexeu, a `substitution` antiga + as frutas automáticas (sem a marca `auto`, prontas
  * para gravar quando o coach editar).
  */
+/** Aviso de alergia/intolerância da anamnese, por nome de alimento. */
+const FoodAlertContext = createContext<(food: string) => string | null>(() => null);
+
 function editableSwaps(it: any): any[] {
   if (Array.isArray(it?.substitutions)) return it.substitutions;
   return getItemSwaps(it).list.map(({ auto: _auto, ...rest }: any) => rest);
@@ -105,6 +111,7 @@ function SortableMealCard({
 export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx }: { payload: ProtocolPayload; setPayload: (p: ProtocolPayload) => void; onOpenTemplateLibrary?: () => void; studentCtx?: StudentContext | null }) {
   const [coachId, setCoachId] = useState<string | null>(null);
   useEffect(() => { supabase.auth.getSession().then(({ data }) => { setCoachId(data.session?.user?.id ?? null); }); }, []);
+  const foodAlert = useMemo(() => buildFoodAlerts(studentCtx?.allergies), [studentCtx?.allergies]);
 
   // Backfill de __id em refeições carregadas de protocolos antigos (sem esse
   // campo) — mesmo padrão do backfill de exercícios em WorkoutsTab.tsx.
@@ -147,6 +154,16 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
   const [saveTplFor, setSaveTplFor] = useState<{ idx: number; name: string; kind: string } | null>(null);
   const [loadTplOpen, setLoadTplOpen] = useState(false);
   const [templates, setTemplates] = useState<any[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+
+  // ── Trocar por refeição salva ──────────────────────────────────────────
+  const [swapMealId, setSwapMealId] = useState<string | null>(null);
+  // O "Desfazer" do aviso roda depois: precisa da dieta como estiver na hora do clique.
+  const payloadRef = useRef(payload);
+  useEffect(() => { payloadRef.current = payload; }, [payload]);
+  const undoToast = useRef<string | number | null>(null);
+  // Saiu da aba: o "Desfazer" some junto, para não regravar uma dieta antiga por cima.
+  useEffect(() => () => { if (undoToast.current != null) toast.dismiss?.(undoToast.current); }, []);
 
   // ── Dieta enxuta: uma refeição aberta por vez ──────────────────────────
   // Fechada, a refeição vira uma linha (nome · horário · alimentos · kcal).
@@ -179,11 +196,40 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
 
   async function reloadTemplates() {
     if (!coachId) return;
+    setTemplatesLoading(true);
     const { data } = await sb.from("meal_templates").select("*").eq("coach_id", coachId).order("created_at", { ascending: false });
     setTemplates(data || []);
+    setTemplatesLoading(false);
   }
 
-  useEffect(() => { if (loadTplOpen) reloadTemplates(); /* eslint-disable-next-line */ }, [loadTplOpen, coachId]);
+  useEffect(() => { if (loadTplOpen || swapMealId) reloadTemplates(); /* eslint-disable-next-line */ }, [loadTplOpen, swapMealId, coachId]);
+
+  const swapIndex = swapMealId ? payload.meals.findIndex((m, i) => mealIdOf(m, i) === swapMealId) : -1;
+
+  function confirmSwap(result: SwapResult, templateName: string) {
+    if (swapIndex < 0) return;
+    const previous = payload.meals[swapIndex];
+    const meals = [...payload.meals];
+    meals[swapIndex] = result.meal;
+    setPayload({ ...payload, meals });
+    setOpenMealId(result.meal.__id);
+    setSwapMealId(null);
+    undoToast.current = toast.success(`Refeição trocada por "${templateName}"`, {
+      duration: 15000,
+      action: {
+        label: "Desfazer",
+        onClick: () => {
+          const now = payloadRef.current;
+          const at = now.meals.findIndex((m) => (m as { __id?: string }).__id === result.meal.__id);
+          if (at < 0) return;
+          const back = [...now.meals];
+          back[at] = previous;
+          setPayload({ ...now, meals: back });
+          setOpenMealId(mealIdOf(previous, at));
+        },
+      },
+    });
+  }
 
   async function persistTemplate() {
     if (!saveTplFor || !coachId) return;
@@ -375,6 +421,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
   };
 
   return (
+    <FoodAlertContext.Provider value={foodAlert}>
     <div className="space-y-3">
       {/* Base calórica do aluno (basal, gasto e 2/1/4 g/kg): fora da barra fixa para não ocupar a tela. */}
       <EnergyBaseCard ctx={studentCtx} payload={payload} setPayload={setPayload} compact />
@@ -530,6 +577,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuItem onClick={() => duplicateMeal(mealIdx)}><Copy className="w-3.5 h-3.5 mr-2" /> Duplicar refeição</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setSwapMealId(mealId)}><ArrowLeftRight className="w-3.5 h-3.5 mr-2" /> Trocar por refeição salva</DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSaveTplFor({ idx: mealIdx, name: m.name || "Modelo", kind: "mixed" })}><BookmarkPlus className="w-3.5 h-3.5 mr-2" /> Salvar como modelo</DropdownMenuItem>
               {!myPairId && (
                 <DropdownMenuItem onClick={() => createDayTypeVersion(mealIdx)}>
@@ -1056,6 +1104,15 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
         </DialogContent>
       </Dialog>
 
+      <SwapMealDialog
+        meal={swapIndex >= 0 ? payload.meals[swapIndex] : null}
+        mealLabel={swapIndex >= 0 ? payload.meals[swapIndex].name || `Refeição ${swapIndex + 1}` : ""}
+        templates={templates}
+        loading={templatesLoading}
+        onClose={() => setSwapMealId(null)}
+        onConfirm={confirmSwap}
+      />
+
       <Dialog open={loadTplOpen} onOpenChange={setLoadTplOpen}>
         <DialogContent className="sm:max-w-[520px] max-h-[80vh] overflow-y-auto">
           <DialogHeader>
@@ -1090,6 +1147,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
         </DialogContent>
       </Dialog>
     </div>
+    </FoodAlertContext.Provider>
   );
 }
 
@@ -1319,6 +1377,8 @@ function FoodRow({
 }) {
   const [focused, setFocused] = useState(false);
   const rawQ = (it.baseName || it.name || "").toString().trim();
+  const foodAlert = useContext(FoodAlertContext);
+  const alert = foodAlert(rawQ);
   
   // Busca única (lib/foodSearch.ts): ignora acento e pontuação, ranqueia por correspondência,
   // inclui industrializados e já troca "Banana, prata, crua" por "Banana prata (crua)".
@@ -1405,6 +1465,11 @@ function FoodRow({
                     className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-xs hover:bg-accent"
                   >
                     <span className="flex-1 truncate">{taco.name}</span>
+                    {foodAlert(taco.name) && (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded font-medium bg-amber-500/15 text-amber-600 border border-amber-500/40 shrink-0" title={`A anamnese cita: ${foodAlert(taco.name)}`} data-testid="food-alert-option">
+                        ⚠ atenção
+                      </span>
+                    )}
                     {taco.source === "industrial" && (
                       <span className="text-[11px] px-1.5 py-0.5 rounded font-medium bg-violet-500/10 text-violet-500 border border-violet-500/30" title={`Industrializado · ${taco.brand}`}>IND</span>
                     )}
@@ -1443,6 +1508,11 @@ function FoodRow({
         </div>
       </div>
       <QuantityFeedback it={it} showHousehold={showHousehold} emptyHint={emptyHint} />
+      {alert && !showSuggestions && (
+        <p className="flex items-center gap-1.5 text-[11px] text-amber-600 pl-1" data-testid="food-alert">
+          <AlertCircle className="w-3 h-3 shrink-0" /> Atenção: a anamnese cita {alert}.
+        </p>
+      )}
     </>
   );
 }

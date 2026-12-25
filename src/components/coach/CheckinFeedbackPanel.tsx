@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import {
   Collapsible, CollapsibleContent, CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Loader2, Send, ChevronDown, ChevronUp, Sparkles, Pencil, History, ClipboardList, SkipForward, MessageSquareReply, PersonStanding, MonitorPlay } from "lucide-react";
+import { Loader2, Send, ChevronDown, ChevronUp, Sparkles, Pencil, History, ClipboardList, SkipForward, MessageSquareReply, PersonStanding, MonitorPlay, MessageCircle } from "lucide-react";
 import { enterPresentationFullscreen } from "@/components/coach/presentation/fullscreen";
 import { toast } from "sonner";
 import {
@@ -45,7 +45,10 @@ import { triageClasses, triageLabel } from "@/lib/protocolRenewalTriage";
 import { resolveCheckinPhotos } from "@/lib/photoAnnotations";
 import CheckinPhotoCompare from "@/components/coach/CheckinPhotoCompare";
 import CheckinTriageBar from "@/components/coach/CheckinTriageBar";
-import { answerText, buildCheckinTriage, TRIAGE_TEXT_FIELDS, type TriageFeelRow } from "@/lib/checkinTriage";
+import { answerText, buildCheckinTriage, TRIAGE_TEXT_FIELDS, type TriageFeelRow, type TriageNote } from "@/lib/checkinTriage";
+import { PAIN_CONTEXT } from "@/lib/painReport";
+import { loadFeedbackDraft, saveFeedbackDraft } from "@/lib/feedbackDraft";
+import { normalizeWhatsapp } from "@/lib/inviteMessage";
 const PostureQuickDialogLazy = lazyWithRetry(() => import("@/components/coach/posture/PostureQuickDialog"));
 const PhotoPresentationLazy = lazyWithRetry(() => import("@/components/coach/presentation/PhotoPresentation"));
 import { cn } from "@/lib/utils";
@@ -104,6 +107,10 @@ export default function CheckinFeedbackPanel(props: Props) {
   const [readingAi, setReadingAi] = useState(false);
   // Respostas de "onde você sentiu" desde o check-in anterior (entram na triagem).
   const [feel, setFeel] = useState<TriageFeelRow[]>([]);
+  // Recados do fim do treino e avisos de dor no mesmo período.
+  const [notes, setNotes] = useState<TriageNote[]>([]);
+  const [painAlerts, setPainAlerts] = useState<TriageNote[]>([]);
+  const [whatsapp, setWhatsapp] = useState("");
   // Resposta destacada depois de tocar num ponto do topo.
   const [highlight, setHighlight] = useState<string | null>(null);
   const contextRef = useRef<HTMLDivElement | null>(null);
@@ -159,7 +166,7 @@ export default function CheckinFeedbackPanel(props: Props) {
       }
       if (cancelled) return;
       setCi(row);
-      setFeedback(row?.coach_feedback ?? "");
+      setFeedback((row && loadFeedbackDraft(row.id)) ?? row?.coach_feedback ?? "");
       setLoading(false);
     })();
     return () => { cancelled = true; };
@@ -240,9 +247,81 @@ export default function CheckinFeedbackPanel(props: Props) {
     return () => { cancelled = true; };
   }, [open, studentId, ci?.id, ci?.submitted_at, previous?.submitted_at]);
 
+  // No check-in mais recente entra também o que veio depois dele: uma dor
+  // avisada enquanto o check-in espera resposta não pode ficar de fora.
+  const isLatestCheckin = !!ci && allCheckins[0]?.id === ci.id;
+
+  useEffect(() => {
+    setNotes([]);
+    setPainAlerts([]);
+    if (!open || !studentId || !ci?.submitted_at) return;
+    let cancelled = false;
+    (async () => {
+      const since = previous?.submitted_at ?? new Date(new Date(ci.submitted_at).getTime() - 30 * 86_400_000).toISOString();
+      const until = isLatestCheckin ? new Date(Date.now() + 86_400_000).toISOString() : ci.submitted_at;
+      const [sessions, alerts] = await Promise.all([
+        sb.from("workout_sessions")
+          .select("started_at, notes")
+          .eq("user_id", studentId)
+          .gte("started_at", since)
+          .lte("started_at", until)
+          .order("started_at", { ascending: false })
+          .limit(60),
+        sb.from("coach_notifications")
+          .select("created_at, message")
+          .eq("student_id", studentId)
+          .eq("context", PAIN_CONTEXT)
+          .gte("created_at", since)
+          .lte("created_at", until)
+          .order("created_at", { ascending: false })
+          .limit(60),
+      ]);
+      if (cancelled) return;
+      const rows = (value: unknown) => (Array.isArray(value) ? value : []) as Array<Record<string, string | null>>;
+      setNotes(rows(sessions?.data).filter((r) => r.notes?.trim()).map((r) => ({ date: r.started_at!, text: r.notes! })));
+      setPainAlerts(rows(alerts?.data).filter((r) => r.message).map((r) => ({ date: r.created_at!, text: r.message! })));
+    })().catch((err) => console.warn("[feedback] recados do treino não carregaram", err));
+    return () => { cancelled = true; };
+  }, [open, studentId, ci?.id, ci?.submitted_at, previous?.submitted_at, isLatestCheckin]);
+
+  useEffect(() => {
+    setWhatsapp("");
+    if (!open || !studentId) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await sb
+        .from("anamnesis")
+        .select("payload")
+        .eq("student_id", studentId)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const raw = (data?.payload as Record<string, unknown> | undefined)?.whatsapp;
+      if (!cancelled) setWhatsapp(typeof raw === "string" ? normalizeWhatsapp(raw) : "");
+    })().catch(() => { /* sem número: o botão não aparece */ });
+    return () => { cancelled = true; };
+  }, [open, studentId]);
+
+  // Fechar sem querer (clique fora, Esc) não apaga o que foi escrito.
+  useEffect(() => {
+    if (ci?.id) saveFeedbackDraft(ci.id, feedback, ci.coach_feedback);
+  }, [ci?.id, ci?.coach_feedback, feedback]);
+  const hasUnsentDraft = !!ci && !!feedback.trim() && feedback.trim() !== (ci.coach_feedback ?? "").trim();
+
+  // Abre a conversa e deixa o texto copiado: nada do feedback vai no endereço.
+  const openWhatsapp = () => {
+    const text = feedback.trim();
+    if (text) {
+      void navigator.clipboard?.writeText(text)
+        .then(() => toast.success("Texto do feedback copiado: é só colar na conversa."))
+        .catch(() => { /* sem permissão de copiar */ });
+    }
+    window.open(`https://wa.me/${whatsapp}`, "_blank", "noopener,noreferrer");
+  };
+
   const triage = useMemo(
-    () => buildCheckinTriage({ payload: ci?.payload, previousPayload: previous?.payload, aiPoints: insight?.pontos, feel }),
-    [ci, previous, insight, feel],
+    () => buildCheckinTriage({ payload: ci?.payload, previousPayload: previous?.payload, aiPoints: insight?.pontos, feel, notes, painAlerts }),
+    [ci, previous, insight, feel, notes, painAlerts],
   );
   const canReadWithAi = !!ci && !Array.isArray(insight?.pontos)
     && TRIAGE_TEXT_FIELDS.some((key) => !!answerText(ci.payload, key));
@@ -306,7 +385,7 @@ export default function CheckinFeedbackPanel(props: Props) {
       .maybeSingle();
     if (!data) return;
     setCi(data as CheckinRow);
-    setFeedback((data as CheckinRow).coach_feedback ?? "");
+    setFeedback(loadFeedbackDraft(id) ?? (data as CheckinRow).coach_feedback ?? "");
   };
 
   const metricDeltas = useMemo(() => {
@@ -361,6 +440,7 @@ export default function CheckinFeedbackPanel(props: Props) {
         .eq("id", ci.id);
       if (updErr) throw new Error(`Falha ao salvar feedback: ${updErr.message}`);
       savedOk = true;
+      saveFeedbackDraft(ci.id, "", null);
 
       // Edição de um feedback já enviado: o aluno NÃO recebe nova notificação
       // (nem e-mail, nem alerta) — apenas o texto é atualizado silenciosamente.
@@ -694,6 +774,11 @@ export default function CheckinFeedbackPanel(props: Props) {
                   <Button type="button" variant="outline" size="sm" onClick={() => setHistoryOpen(true)} disabled={!studentId}>
                     <History className="w-3.5 h-3.5 mr-1.5" /> Histórico
                   </Button>
+                  {whatsapp && (
+                    <Button type="button" variant="outline" size="sm" onClick={openWhatsapp} data-testid="open-whatsapp">
+                      <MessageCircle className="w-3.5 h-3.5 mr-1.5" /> WhatsApp
+                    </Button>
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-primary uppercase tracking-wider">
@@ -745,6 +830,14 @@ export default function CheckinFeedbackPanel(props: Props) {
                 {isEditingExisting && (
                   <p className="text-[11px] text-muted-foreground">
                     Este check-in já tem feedback: salvar apenas atualiza o texto, sem notificar o aluno novamente.
+                  </p>
+                )}
+                {hasUnsentDraft && (
+                  <p className="text-[11px] text-muted-foreground" data-testid="feedback-draft-note">
+                    Rascunho guardado neste aparelho, ainda não enviado.{" "}
+                    <button type="button" className="underline hover:text-foreground" onClick={() => setFeedback(ci?.coach_feedback ?? "")}>
+                      Descartar
+                    </button>
                   </p>
                 )}
                 <div className="flex flex-wrap justify-end gap-2">

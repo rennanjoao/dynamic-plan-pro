@@ -28,6 +28,7 @@ import { StudentPrivacySection } from "@/components/legal/StudentPrivacySection"
 import { toast } from "sonner";
 import FeedbackCountdownAlert from "@/components/student/FeedbackCountdownAlert";
 import { fetchCheckinMarks } from "@/lib/coachCheckinMarks";
+import { deviceUser, withOfflineFallback } from "@/lib/offlineCache";
 import { TrainerAlert } from "@/components/student/TrainerAlert";
 import CoachUpdatesCard from "@/components/student/CoachUpdatesCard";
 import CoachUpdatesHistoryDialog from "@/components/student/CoachUpdatesHistoryDialog";
@@ -223,10 +224,10 @@ export default function StudentArea() {
 
   // ─── Auth / Impersonation Intercept ───
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session?.user) {
+    deviceUser().then(({ id: sessionUid }) => {
+      if (sessionUid) {
         // Se houver "previewAs", injetamos esse ID em toda a aplicação
-        const uid = previewAs || data.session.user.id;
+        const uid = previewAs || sessionUid;
         setUserId(uid);
         
         setDismissedAlerts(loadDismissed(uid));
@@ -291,10 +292,14 @@ export default function StudentArea() {
     queryKey: ["student-active-protocol", userId],
     enabled: !!userId,
     staleTime: 1000 * 60 * 5,
-    queryFn: async () => {
-      const { data } = await supabase.from("protocols").select("payload").eq("student_id", userId).eq("is_template", false).eq("active", true).limit(1).maybeSingle();
+    networkMode: "always",
+    refetchOnReconnect: true,
+    queryFn: async () => (await withOfflineFallback("inicio", userId as string, !previewAs, async () => {
+      const { data, error } = await supabase.from("protocols").select("payload").eq("student_id", userId).eq("is_template", false).eq("active", true).limit(1).maybeSingle();
+      // Sem sinal não é "sem protocolo": erro cai na cópia do aparelho.
+      if (error) throw error;
       return data ? { payload: (data.payload as Record<string, unknown>) || null } : null;
-    },
+    })).data,
   });
   // undefined = carregando; false = sem protocolo; true = tem.
   const hasProtocol = activeProtocol === undefined ? undefined : activeProtocol !== null;

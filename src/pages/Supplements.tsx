@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { withOfflineFallback } from "@/lib/offlineCache";
+import { LoadFailed, OfflineBanner } from "@/components/student/OfflineNotice";
 import { ArrowLeft, Pill, Info, UtensilsCrossed, Calendar, Copy, ChevronDown, Sun, Dumbbell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -90,12 +92,15 @@ export default function Supplements() {
   const toggleSection = (key: string) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
 
-  const { data: planData, isLoading } = useQuery({
+  const offlineCopy = !searchParams.get("previewAs") && !draftPreview;
+  const { data: plan, isLoading, isError, refetch } = useQuery({
     queryKey: ["student-supps-json", userId, draftPreview],
     enabled: !!userId,
-    queryFn: async () => {
+    networkMode: "always",
+    refetchOnReconnect: true,
+    queryFn: () => withOfflineFallback("diretrizes", userId, offlineCopy, async () => {
       // 1) Try active protocol first (most recent data structure)
-      const { data: protocol } = await supabase
+      const { data: protocol, error: protocolError } = await supabase
         .from("protocols")
         .select("id, payload, updated_at")
         .eq("student_id", userId)
@@ -104,6 +109,7 @@ export default function Supplements() {
         .order("updated_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+      if (protocolError) throw protocolError;
 
       const { data: draftRow } = draftPreview && protocol?.id
         ? await supabase.from("protocol_drafts").select("payload").eq("protocol_id", protocol.id).maybeSingle()
@@ -122,18 +128,22 @@ export default function Supplements() {
       if (hasProtocolData) return pPayload;
 
       // 2) Fallback: legacy coach_plans.diet_strategy_json
-      const { data: plan } = await supabase
+      const { data: legacy, error } = await supabase
         .from("coach_plans")
         .select("diet_strategy_json")
         .eq("student_id", userId)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      return plan?.diet_strategy_json ?? null;
-    },
+      if (error) throw error;
+      return legacy?.diet_strategy_json ?? null;
+    }),
   });
+  const planData = plan?.data;
 
   if (isLoading) return <PageLoader />;
+
+  if (isError && !plan) return <LoadFailed onRetry={() => void refetch()} onBack={() => navigate(-1)} />;
 
   const rawPayload = planData || {};
   const parsed = ProtocolPayloadSchema.safeParse(rawPayload);
@@ -169,6 +179,7 @@ export default function Supplements() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-5">
+        {plan?.offlineSince && <OfflineBanner since={plan.offlineSince} onRetry={() => void refetch()} />}
         {/* Hoje — o que tomar no dia (só mostra; decisão do Rennan 18/11).
             Antes a aluna via todos os suplementos e precisava descobrir sozinha
             quais manipulados eram do dia. */}

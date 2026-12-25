@@ -44,6 +44,8 @@ import { resolveExerciseInWeek } from "@/lib/prescriptionResolve";
 import { BUSY_KIND_LABEL, isBusyKey, nextBusyWorkoutKey } from "@/lib/busyWeek";
 import { toast } from "sonner";
 import { previewPayload } from "@/lib/coachPreview";
+import { withOfflineFallback } from "@/lib/offlineCache";
+import { LoadFailed, OfflineBanner } from "@/components/student/OfflineNotice";
 
 
 const WEEKDAYS_LABEL: Record<string, string> = {
@@ -178,13 +180,17 @@ export default function WorkoutPlan() {
     } catch { /* quota etc. */ }
   }, [userId, showWorkoutMode, workoutModeDay, workoutModeWeek]);
 
-  const { data: planData, isLoading } = useQuery({
+  const offlineCopy = !previewAs && !draftPreview;
+  const { data: plan, isLoading, isError, refetch } = useQuery({
     queryKey: ["student-workout-json", userId, draftPreview],
     enabled: !!userId,
-    queryFn: async () => {
+    // Sem sinal a consulta precisa rodar mesmo assim, para cair na cópia do aparelho.
+    networkMode: "always",
+    refetchOnReconnect: true,
+    queryFn: () => withOfflineFallback("treino", userId, offlineCopy, async () => {
       // 1) Fonte primária: protocols (gravação que o coach sempre garante que
       //    aconteceu — a réplica em coach_plans é "best effort" e pode falhar).
-      const { data: protocol } = await supabase
+      const { data: protocol, error: protocolError } = await supabase
         .from("protocols")
         .select("id, payload, coach_id, student_first_viewed_at")
         .eq("student_id", userId)
@@ -193,6 +199,7 @@ export default function WorkoutPlan() {
         .order("updated_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+      if (protocolError) throw protocolError;
 
       const { data: draft } = draftPreview && protocol?.id
         ? await supabase.from("protocol_drafts").select("payload").eq("protocol_id", protocol.id).maybeSingle()
@@ -208,16 +215,18 @@ export default function WorkoutPlan() {
       }
 
       // 2) Fallback: coach_plans (cópia legada, só se não houver protocolo ativo)
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("coach_plans")
         .select("workout_periodization_json, coach_id")
         .eq("student_id", userId)
         .order("updated_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+      if (error) throw error;
       return data ?? null;
-    },
+    }),
   });
+  const planData = plan?.data;
 
   // [FIX] Sem isto, se o coach publicar um protocolo novo enquanto o aluno já
   // está com esta tela aberta, ela não atualiza sozinha.
@@ -340,6 +349,8 @@ export default function WorkoutPlan() {
     : -1;
 
   if (isLoading) return <PageLoader />;
+
+  if (isError && !plan) return <LoadFailed onRetry={() => void refetch()} onBack={() => navigate(-1)} />;
 
 
   const handleStartWorkout = (dayKey: string, week?: number) => {
@@ -544,6 +555,8 @@ export default function WorkoutPlan() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+
+        {plan?.offlineSince && <OfflineBanner since={plan.offlineSince} onRetry={() => void refetch()} />}
 
         {busyAssignment && (
           <div className="rounded-xl border border-border bg-card p-4 space-y-3" data-testid="busy-week-switch">

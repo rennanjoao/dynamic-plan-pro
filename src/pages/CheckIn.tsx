@@ -27,9 +27,14 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, TrendingDown, TrendingUp, Minus, FilePlus2, FileEdit, X, FileText, Upload, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { formatDatePtBR } from "@/lib/formatDate";
 import PreviewModeBar from "@/components/student/PreviewModeBar";
+import { clearDifficulties, summarizeDifficulties } from "@/lib/mealDifficulty";
 import {
   checkinDraftKey, clearCheckinDrafts, clearDraftPhotos, loadCheckinDraft, loadDraftPhotos,
   removeDraftPhoto, saveCheckinDraft, saveDraftPhoto,
@@ -129,6 +134,10 @@ export default function CheckIn() {
   } | null>(null);
   const [loadingLast, setLoadingLast] = useState(true);
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  // Arquivos que não subiram: o check-in só segue sem eles se a aluna escolher.
+  const [failedUploads, setFailedUploads] = useState<string[]>([]);
+  // O que já subiu nesta tela não é enviado de novo no "Tentar de novo".
+  const uploadedRef = useRef(new WeakMap<File, string>());
 
   useEffect(() => {
     if (mode !== "choose") setStep(1);
@@ -364,13 +373,14 @@ export default function CheckIn() {
     setExameFiles((prev) => prev.filter((_, i) => i !== idx));
   }
 
-  async function submit() {
+  async function submit({ skipFailed = false }: { skipFailed?: boolean } = {}) {
     if (!studentId) { toast.error("Não autenticado"); return; }
     if (mode === "update" && lastCheckin && lastCheckin.edit_count >= 3) {
       toast.error("Você já editou este check-in 3 vezes.");
       return;
     }
     setSaving(true);
+    setFailedUploads([]);
     try {
       const current_metrics: Record<string, number> = {};
       CHECKIN_METRICS.forEach((m) => {
@@ -384,54 +394,68 @@ export default function CheckIn() {
           ? ((lastCheckin.payload as Record<string, unknown>)?.fotos as Record<string, string>) || {}
           : {};
       const fotos: Record<string, string> = { ...existingFotos };
+      const failed: string[] = [];
+      const upload = async (file: File, send: () => Promise<string>, timeoutMs: number) => {
+        const done = uploadedRef.current.get(file);
+        if (done) return done;
+        const url = await Promise.race([
+          send(),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), timeoutMs)),
+        ]);
+        uploadedRef.current.set(file, url);
+        return url;
+      };
       for (const key of FOTO_KEYS) {
         const file = fotoFiles[key];
         if (!file) continue;
         const toastId = `upload-${key}`;
         try {
           toast.loading(`Enviando foto (${FOTO_LABELS[key] ?? key})...`, { id: toastId });
-          const result = await Promise.race([
-            uploadStudentPhoto(studentId, file),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error("timeout")), 30_000)
-            ),
-          ]);
-          fotos[key] = result as string;
-          toast.dismiss(toastId);
+          fotos[key] = await upload(file, () => uploadStudentPhoto(studentId, file), 30_000);
         } catch (err) {
-          toast.dismiss(toastId);
-          const isTimeout = err instanceof Error && err.message === "timeout";
-          if (isTimeout) {
-            toast.warning(`Foto ${FOTO_LABELS[key] ?? key} não enviada (conexão lenta) — check-in salvo sem ela.`);
-          }
+          console.warn(`Foto ${key} não enviada`, err);
+          failed.push(`Foto ${FOTO_LABELS[key] ?? key}`);
           // Preserva foto anterior se existir; caso contrário deixa vazio
           fotos[key] = existingFotos[key] ?? "";
+        } finally {
+          toast.dismiss(toastId);
         }
       }
 
-      // Upload de exames PDF (best-effort). Mantém os já existentes (que o
-      // aluno não removeu) e concatena os novos.
+      // Upload de exames PDF. Mantém os já existentes (que o aluno não
+      // removeu) e concatena os novos.
       const exames: ExameItem[] = [...existingExames];
       for (const file of exameFiles) {
         const toastId = `upload-exame-${file.name}`;
         try {
           toast.loading(`Enviando exame (${file.name})...`, { id: toastId });
-          const url = await Promise.race([
-            uploadStudentExam(studentId, file),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 60_000)),
-          ]);
+          const url = await upload(file, () => uploadStudentExam(studentId, file), 60_000);
           exames.push({
-            url: url as string,
+            url,
             nome: file.name,
             tamanho_kb: Math.round(file.size / 1024),
             enviado_em: new Date().toISOString(),
           });
-          toast.dismiss(toastId);
         } catch (err) {
+          console.warn(`Exame ${file.name} não enviado`, err);
+          failed.push(`Exame "${file.name}"`);
+        } finally {
           toast.dismiss(toastId);
-          toast.warning(`Exame "${file.name}" não enviado — check-in salvo sem ele.`);
         }
       }
+
+      // Antes o check-in seguia sem a foto e o rascunho era apagado: ela se
+      // perdia sem a aluna saber. Agora nada é enviado até ela decidir.
+      if (failed.length > 0 && !skipFailed) {
+        setFailedUploads(failed);
+        return;
+      }
+
+      // Dificuldades marcadas nas refeições desde o último envio.
+      const marked = previewAs ? [] : summarizeDifficulties(studentId);
+      const earlier = Array.isArray(data.refeicoes_dificuldade) ? (data.refeicoes_dificuldade as string[]) : [];
+      const difficulties = [...new Set([...marked, ...earlier])];
+      const extra = difficulties.length ? { refeicoes_dificuldade: difficulties } : {};
 
       let newCheckInId: string | null = null;
       if (mode === "update" && lastCheckin) {
@@ -439,7 +463,7 @@ export default function CheckIn() {
           .from("check_ins")
           .update({
             current_metrics,
-            payload: { ...data, metrics_raw: metrics, fotos, exames },
+            payload: { ...data, ...extra, metrics_raw: metrics, fotos, exames },
             edit_count: (lastCheckin.edit_count ?? 0) + 1,
             updated_at: new Date().toISOString(),
           })
@@ -449,7 +473,7 @@ export default function CheckIn() {
         const { data: inserted, error } = await sb.from("check_ins").insert({
           student_id: studentId,
           current_metrics,
-          payload: { ...data, metrics_raw: metrics, fotos, exames },
+          payload: { ...data, ...extra, metrics_raw: metrics, fotos, exames },
         }).select("id").single();
         if (error) throw error;
         newCheckInId = inserted?.id ?? null;
@@ -550,6 +574,7 @@ export default function CheckIn() {
         void clearDraftPhotos(draftKey, FOTO_KEYS);
       }
       clearCheckinDrafts(studentId);
+      if (!previewAs) clearDifficulties(studentId);
       setTimeout(() => navigate("/evolution"), 1000);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro ao enviar";
@@ -848,6 +873,14 @@ export default function CheckIn() {
                 <span className="font-semibold">{progress}%</span>
               </li>
             </ul>
+            {!previewAs && studentId && summarizeDifficulties(studentId).length > 0 && (
+              <div className="mt-4 text-xs" data-testid="checkin-meal-difficulties">
+                <p className="font-semibold text-foreground">Dificuldades marcadas nas refeições (vão junto):</p>
+                <ul className="list-disc pl-4 text-muted-foreground">
+                  {summarizeDifficulties(studentId).map((line) => <li key={line}>{line}</li>)}
+                </ul>
+              </div>
+            )}
             <p className="text-xs text-muted-foreground mt-4">
               Revise os dados acima. Ao enviar, o seu treinador será avisado automaticamente.
             </p>
@@ -871,7 +904,7 @@ export default function CheckIn() {
           ) : (
             <Button
               className="flex-1"
-              onClick={submit}
+              onClick={() => void submit()}
               disabled={saving || (progress < 25 && data.atencao_urgente !== "Sim")}
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
@@ -880,6 +913,23 @@ export default function CheckIn() {
           )}
         </div>
       </footer>
+
+      <AlertDialog open={failedUploads.length > 0} onOpenChange={(open) => { if (!open) setFailedUploads([]); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Seu check-in ainda não foi enviado</AlertDialogTitle>
+            <AlertDialogDescription>
+              Não conseguimos subir: {failedUploads.join(", ")}. Suas respostas e arquivos continuam aqui.
+              Confira a internet e tente de novo.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <Button variant="outline" onClick={() => void submit({ skipFailed: true })}>Enviar sem eles</Button>
+            <AlertDialogAction onClick={() => void submit()}>Tentar de novo</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

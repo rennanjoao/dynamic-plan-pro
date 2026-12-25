@@ -77,6 +77,28 @@ describe("triagem do topo do check-in", () => {
     expect(titles(items).join()).not.toContain("Stiff");
   });
 
+  it("dor avisada no treino entra uma vez só, em vermelho e no topo; o resto do recado continua", () => {
+    const line = "Dor em Agachamento: joelho (forte).";
+    const items = buildCheckinTriage({
+      payload: { stress: "Alto", compulsao_estado: "Piorou" },
+      painAlerts: [{ date: "2026-12-20T12:00:00Z", text: `${line} Treino A.` }],
+      notes: [
+        { date: "2026-12-20T13:00:00Z", text: `${line}\nAcabei cansada` },
+        { date: "2026-12-22T13:00:00Z", text: "Senti dor no ombro no final" },
+      ],
+    });
+    expect(items[0]).toMatchObject({ severity: "alta", area: "treino" });
+    expect(items[0].title).toMatch(/^Dor no treino \(forte\): joelho em Agachamento · /);
+    expect(items.filter((i) => i.title.startsWith("Dor no treino"))).toHaveLength(1);
+    expect(items.find((i) => i.title.startsWith("Fala de dor no recado"))).toMatchObject({ severity: "alta", quote: "Senti dor no ombro no final" });
+    expect(items.find((i) => i.quote === "Acabei cansada")).toMatchObject({ severity: "media" });
+  });
+
+  it("dificuldade marcada em refeição aparece na dieta", () => {
+    const items = buildCheckinTriage({ payload: { refeicoes_dificuldade: ["Almoço: sem tempo (3 dias)"] } });
+    expect(items[0]).toMatchObject({ severity: "media", area: "dieta", field: "refeicoes_dificuldade", quote: "Almoço: sem tempo (3 dias)" });
+  });
+
   it("o servidor descarta ponto sem trecho real, área ou campo desconhecidos", () => {
     const payload = { observacoes: "Vou viajar na próxima semana" };
     expect(sanitizePoints([

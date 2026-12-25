@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { deviceUser } from "@/lib/offlineCache";
 
 /**
  * Encapsula o padrão repetido nas páginas do aluno:
- *   supabase.auth.getSession() → setUserId → (opcional) redirect para /auth
+ *   quem está no aparelho → setUserId → (opcional) redirect para /auth
  *
  * Suporta Modo Espelho: com ?previewAs=<student_id> na URL, o coach segue
  * autenticado como ele mesmo — só o id-alvo das queries muda.
@@ -17,8 +17,7 @@ export function useAuthUserId(options?: { redirectTo?: string }): string {
   const redirectTo = options?.redirectTo;
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      const sessionUid = data.session?.user?.id;
+    deviceUser().then(({ id: sessionUid }) => {
       if (!sessionUid) {
         if (redirectTo) navigate(redirectTo);
         return;

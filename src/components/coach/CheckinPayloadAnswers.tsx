@@ -54,6 +54,9 @@ export default function CheckinPayloadAnswers({
     url: string; nome?: string; tamanho_kb?: number; enviado_em?: string;
   }> | undefined) || [];
 
+  // Marcado pela aluna em cada refeição durante a quinzena.
+  const meals = Array.isArray(payload.refeicoes_dificuldade) ? (payload.refeicoes_dificuldade as string[]) : [];
+
   const sections = CHECKIN_SECTIONS.map((sec) => {
     const filled = sec.fields
       .filter((f) => !IGNORED.has(f.key))
@@ -61,7 +64,7 @@ export default function CheckinPayloadAnswers({
       .filter(({ value }) => value !== undefined && value !== null && value !== "");
     return { title: sec.title, filled };
   }).filter((s) => s.filled.length > 0);
-  if (sections.length === 0 && photoEntries.length === 0 && exames.length === 0) return null;
+  if (sections.length === 0 && photoEntries.length === 0 && exames.length === 0 && meals.length === 0) return null;
   return (
     <div className="space-y-3 border-t border-border pt-3">
       {photoEntries.length > 0 && (
@@ -104,6 +107,17 @@ export default function CheckinPayloadAnswers({
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {meals.length > 0 && (
+        <div
+          data-field="refeicoes_dificuldade"
+          className={`rounded ${highlight === "refeicoes_dificuldade" ? "bg-primary/15 ring-1 ring-primary/50 px-1" : ""}`}
+        >
+          <p className="text-[10px] font-bold uppercase text-primary mb-1">Dificuldade por refeição</p>
+          <ul className="list-disc pl-4 text-xs space-y-0.5">
+            {meals.map((line) => <li key={line}>{line}</li>)}
+          </ul>
         </div>
       )}
       {sections.map((sec) => (

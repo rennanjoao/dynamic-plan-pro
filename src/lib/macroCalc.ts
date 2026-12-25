@@ -721,11 +721,13 @@ export function calcMealMacros(meal: any): Macros {
   // Pega a primeira opção de cada kind para não somar alternativas (Op1 + Op2)
   const seenKind: Record<string, boolean> = {};
   const directedAway = hiddenKindsForOption(meal, 0);
+  // Grupo que o coach tirou da refeição ("remover") continua gravado, mas o aluno não vê: não soma.
+  const removed: string[] = Array.isArray(meal.hiddenKinds) ? meal.hiddenKinds.map(normalizeKind) : [];
   opts.forEach((opt) => {
     const kind = opt?.kind || "other";
     if (seenKind[kind]) return;
     seenKind[kind] = true;
-    if (directedAway.includes(normalizeKind(kind))) return;
+    if (directedAway.includes(normalizeKind(kind)) || removed.includes(normalizeKind(kind))) return;
     const items: any[] = Array.isArray(opt?.items) ? opt.items : [];
     items.forEach((it) => {
       const m = calcItemMacros(it);

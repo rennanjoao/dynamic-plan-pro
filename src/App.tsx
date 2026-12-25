@@ -17,6 +17,7 @@ import { ConfirmProvider } from "@/components/ConfirmProvider";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { supabase } from "@/integrations/supabase/client";
 import { PageLoader } from "@/components/ui/PageLoader";
+import { clearOfflineProtocol, forgetOtherOwner } from "@/lib/offlineCache";
 
 const Index        = lazyWithRetry(() => import("./pages/Index"));
 const Admin        = lazyWithRetry(() => import("./pages/Admin"));
@@ -57,8 +58,11 @@ const queryClient = new QueryClient({
 function AuthCacheGuard() {
   useEffect(() => {
     let knownUserId: string | null | undefined;
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // Saiu da conta: apaga o protocolo guardado neste aparelho.
+      if (event === "SIGNED_OUT") clearOfflineProtocol();
       const uid = session?.user?.id ?? null;
+      if (uid) forgetOtherOwner(uid);
       if (knownUserId !== undefined && uid !== knownUserId) {
         queryClient.clear();
       }

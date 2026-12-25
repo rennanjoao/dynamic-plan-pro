@@ -8,6 +8,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { awaitingReplyByStudent, type AwaitingReply } from "@/lib/coachPending";
 import { fetchCheckinMarks } from "@/lib/coachCheckinMarks";
 import { fetchRecentCheckins } from "@/lib/recentCheckins";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 
 export type AlertLevel = "critical" | "warning" | "ok";
 
@@ -441,17 +442,18 @@ export function useCoachStudentsPaged(
           .select("student_id, submitted_at, updated_at, baseline_metrics")
           .in("student_id", pageIds)
           .order("updated_at", { ascending: false }),
-        supabase
+        // Todos os check-ins da página, em blocos: um teto fixo fazia um aluno
+        // com muitos check-ins "tomar a vaga" de outro, que então aparecia com o
+        // peso antigo da Anamnese.
+        fetchAllRows((from, to) => supabase
           .from("check_ins")
           .select("student_id, submitted_at, updated_at, current_metrics")
           .in("student_id", pageIds)
           .order("submitted_at", { ascending: false })
-          .limit(pageIds.length * 3), // teto de segurança — limit(pageIds.length) sozinho NÃO garante
-          // 1 check-in por aluno: como a ordenação mistura check-ins de todos os
-          // alunos da página, um aluno com vários check-ins recentes pode "tomar"
-          // as vagas de outro aluno com check-ins mais espaçados, fazendo esse
-          // outro aluno cair no fallback do peso da Anamnese (baseline) em vez do
-          // peso do check-in mais recente dele.
+          .order("id", { ascending: true })
+          .range(from, to))
+          .then((data) => ({ data }))
+          .catch(() => ({ data: null })),
         supabase
           .from("coach_plans")
           .select("student_id, goal")

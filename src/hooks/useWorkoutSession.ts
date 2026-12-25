@@ -16,6 +16,7 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { PAIN_CONTEXT } from "@/lib/painReport";
 import type { FeltRegion } from "@/lib/exerciseFeel";
 import { sb } from "@/integrations/supabase/untyped";
 import { toExerciseKey } from "@/lib/workoutTypes";
@@ -99,8 +100,10 @@ type QueueItem = RegisterSetParams & {
    * Usa a mesma fila (offline, sessão local → real), mas numa faixa própria:
    * nunca segura as séries do exercício.
    */
-  op?: "upsert" | "truncate" | "feel";
+  op?: "upsert" | "truncate" | "feel" | "pain";
   felt?: FeltRegion;
+  /** `pain` = "Senti dor": vai para o sino do treinador, também em faixa própria. */
+  alert?: { coachId: string; studentName: string; message: string };
   /** Sessão em que o item foi registrado. Ausente = sessão atual (formato antigo). */
   sid?: string | null;
 };
@@ -342,6 +345,21 @@ export function useWorkoutSession() {
   }, [materializeLocalSession]);
 
   const applyQueueItem = useCallback(async (targetSessionId: string, item: QueueItem): Promise<boolean> => {
+    if (item.op === "pain") {
+      if (!item.alert) return true; // item inválido: descarta
+      const { error } = await supabase.from("coach_notifications").insert({
+        coach_id: item.alert.coachId,
+        student_id: userIdRef.current,
+        student_name: item.alert.studentName,
+        context: PAIN_CONTEXT,
+        message: item.alert.message,
+      });
+      // Sem vínculo ativo com o treinador: não adianta repetir (a dor continua
+      // anotada no treino).
+      if (error && error.code === "42501") return true;
+      if (error) console.warn("[syncPendingSets] Falha ao avisar dor:", error.message);
+      return !error;
+    }
     if (item.op === "feel") {
       if (!item.felt) return true; // item inválido: descarta
       // Tabela nova (pacote 6): ainda fora dos tipos gerados.
@@ -396,7 +414,8 @@ export function useWorkoutSession() {
     const blocked = new Set<string>();
 
     for (const item of toSync) {
-      const lane = `${item.sid ?? "current"}::${item.op === "feel" ? "feel::" : ""}${toExerciseKey(item.exerciseName)}`;
+      const side = item.op === "feel" || item.op === "pain" ? `${item.op}::` : "";
+      const lane = `${item.sid ?? "current"}::${side}${toExerciseKey(item.exerciseName)}`;
       if (blocked.has(lane)) continue;
       let ok = false;
       try {
@@ -594,6 +613,25 @@ export function useWorkoutSession() {
         sid: sessionIdRef.current,
       };
       pendingSetsRef.current.push(item);
+      persistQueue();
+      if (!sessionIdRef.current) return;
+      await syncPendingSets();
+    },
+    [persistQueue, syncPendingSets]
+  );
+
+  // ── "Senti dor" ────────────────────────────────────────────────────────────
+  // Entra na fila antes da rede: sem sinal na academia, o aviso sobe depois.
+  const reportPain = useCallback(
+    async (exerciseName: string, alert: { coachId: string; studentName: string; message: string }) => {
+      pendingSetsRef.current.push({
+        op: "pain",
+        alert,
+        exerciseName,
+        setNumber: 0,
+        executedAt: new Date().toISOString(),
+        sid: sessionIdRef.current,
+      });
       persistQueue();
       if (!sessionIdRef.current) return;
       await syncPendingSets();
@@ -952,6 +990,7 @@ export function useWorkoutSession() {
     getSessionSets,
     registerSet,
     registerExerciseFeel,
+    reportPain,
     removeSet,
     finishSession,
     getExerciseHistory,

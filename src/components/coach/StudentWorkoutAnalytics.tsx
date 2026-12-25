@@ -52,6 +52,7 @@ import { useStudentCycleSummary } from "@/hooks/useStudentCycleSummary";
 import { adherenceTotals, plannedSessionsPerWeek, weeklyTrainingAdherence } from "@/lib/coachCycleSummary";
 import { functionErrorMessage } from "@/lib/functionError";
 import { isBusyKey, workoutKeyLabel } from "@/lib/busyWeek";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 
 /* ── Constantes ─────────────────────────────────────────────────────────────── */
 
@@ -364,15 +365,19 @@ export default function StudentWorkoutAnalytics({ studentId, studentName, coachI
     staleTime: 1000 * 60 * 5,
     queryFn: async () => {
       const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-      const { data, error } = await sb
+      // Em páginas, do mais novo para o mais antigo: quem treina muito passa de
+      // 1000 séries em 60 dias, e antes as MAIS NOVAS sumiam da evolução.
+      const rows = await fetchAllRows<SetRow>((from, to) => sb
         .from("workout_sets")
         .select("session_id, exercise_name, exercise_key, set_number, weight_kg, reps, reps_target_min, reps_target_max, perceived_effort, executed_at, skipped, swapped_from_name")
         .eq("user_id", studentId)
         .eq("completed", true)
         .gte("executed_at", since)
-        .order("executed_at", { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as SetRow[];
+        .order("executed_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to));
+      // O restante da tela espera a ordem do mais antigo ao mais novo.
+      return rows.reverse();
     },
   });
 

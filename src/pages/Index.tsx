@@ -6,6 +6,7 @@ import { Users, Dumbbell, UtensilsCrossed, ArrowRight, Zap, Shield, TrendingUp, 
 import { motion } from "framer-motion";
 import { InfoChatBot } from "@/components/landing/InfoChatBot";
 import { captureReferralFromUrl } from "@/lib/referralCapture";
+import { deviceUser } from "@/lib/offlineCache";
 
 const FeatureCard = ({ icon: Icon, title, description, delay }: { icon: LucideIcon; title: string; description: string; delay: number }) => (
   <motion.div
@@ -39,10 +40,11 @@ const Index = () => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { id: uid, stalled } = await deviceUser();
       if (cancelled) return;
-      if (!session?.user) { setCheckingSession(false); return; }
-      const uid = session.user.id;
+      if (!uid) { setCheckingSession(false); return; }
+      // App instalado aberto sem sinal: vai direto para o que está guardado.
+      if (stalled) { navigate("/student-area", { replace: true }); return; }
       const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: uid, _role: "admin" });
       if (cancelled) return;
       if (isAdmin) { navigate("/admin", { replace: true }); return; }
