@@ -23,9 +23,11 @@ import { toast } from "sonner";
 import {
   Plus, Trash2, ChevronDown, ChevronUp, Copy, BookmarkPlus, Library, UtensilsCrossed, Pill,
   ArrowUp, ArrowDown, Eye, AlertCircle, Sparkles, CheckCircle2, Loader2, TrendingUp,
-  Wand2, GripVertical, MoreHorizontal, X,
+  Wand2, GripVertical, MoreHorizontal, X, ArrowLeftRight,
 } from "lucide-react";
 import { toIndependentMeal } from "@/lib/mealCopy";
+import type { SwapResult } from "@/lib/mealSwapAdjust";
+import { SwapMealDialog } from "./SwapMealDialog";
 import { DietTemplateQuickPicker } from "@/components/coach/DietTemplateQuickPicker";
 import { ModelsMenu } from "./ModelsMenu";
 import {
@@ -152,6 +154,16 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
   const [saveTplFor, setSaveTplFor] = useState<{ idx: number; name: string; kind: string } | null>(null);
   const [loadTplOpen, setLoadTplOpen] = useState(false);
   const [templates, setTemplates] = useState<any[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+
+  // ── Trocar por refeição salva ──────────────────────────────────────────
+  const [swapMealId, setSwapMealId] = useState<string | null>(null);
+  // O "Desfazer" do aviso roda depois: precisa da dieta como estiver na hora do clique.
+  const payloadRef = useRef(payload);
+  useEffect(() => { payloadRef.current = payload; }, [payload]);
+  const undoToast = useRef<string | number | null>(null);
+  // Saiu da aba: o "Desfazer" some junto, para não regravar uma dieta antiga por cima.
+  useEffect(() => () => { if (undoToast.current != null) toast.dismiss?.(undoToast.current); }, []);
 
   // ── Dieta enxuta: uma refeição aberta por vez ──────────────────────────
   // Fechada, a refeição vira uma linha (nome · horário · alimentos · kcal).
@@ -184,11 +196,40 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
 
   async function reloadTemplates() {
     if (!coachId) return;
+    setTemplatesLoading(true);
     const { data } = await sb.from("meal_templates").select("*").eq("coach_id", coachId).order("created_at", { ascending: false });
     setTemplates(data || []);
+    setTemplatesLoading(false);
   }
 
-  useEffect(() => { if (loadTplOpen) reloadTemplates(); /* eslint-disable-next-line */ }, [loadTplOpen, coachId]);
+  useEffect(() => { if (loadTplOpen || swapMealId) reloadTemplates(); /* eslint-disable-next-line */ }, [loadTplOpen, swapMealId, coachId]);
+
+  const swapIndex = swapMealId ? payload.meals.findIndex((m, i) => mealIdOf(m, i) === swapMealId) : -1;
+
+  function confirmSwap(result: SwapResult, templateName: string) {
+    if (swapIndex < 0) return;
+    const previous = payload.meals[swapIndex];
+    const meals = [...payload.meals];
+    meals[swapIndex] = result.meal;
+    setPayload({ ...payload, meals });
+    setOpenMealId(result.meal.__id);
+    setSwapMealId(null);
+    undoToast.current = toast.success(`Refeição trocada por "${templateName}"`, {
+      duration: 15000,
+      action: {
+        label: "Desfazer",
+        onClick: () => {
+          const now = payloadRef.current;
+          const at = now.meals.findIndex((m) => (m as { __id?: string }).__id === result.meal.__id);
+          if (at < 0) return;
+          const back = [...now.meals];
+          back[at] = previous;
+          setPayload({ ...now, meals: back });
+          setOpenMealId(mealIdOf(previous, at));
+        },
+      },
+    });
+  }
 
   async function persistTemplate() {
     if (!saveTplFor || !coachId) return;
@@ -536,6 +577,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuItem onClick={() => duplicateMeal(mealIdx)}><Copy className="w-3.5 h-3.5 mr-2" /> Duplicar refeição</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setSwapMealId(mealId)}><ArrowLeftRight className="w-3.5 h-3.5 mr-2" /> Trocar por refeição salva</DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSaveTplFor({ idx: mealIdx, name: m.name || "Modelo", kind: "mixed" })}><BookmarkPlus className="w-3.5 h-3.5 mr-2" /> Salvar como modelo</DropdownMenuItem>
               {!myPairId && (
                 <DropdownMenuItem onClick={() => createDayTypeVersion(mealIdx)}>
@@ -1061,6 +1103,15 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
           </div>
         </DialogContent>
       </Dialog>
+
+      <SwapMealDialog
+        meal={swapIndex >= 0 ? payload.meals[swapIndex] : null}
+        mealLabel={swapIndex >= 0 ? payload.meals[swapIndex].name || `Refeição ${swapIndex + 1}` : ""}
+        templates={templates}
+        loading={templatesLoading}
+        onClose={() => setSwapMealId(null)}
+        onConfirm={confirmSwap}
+      />
 
       <Dialog open={loadTplOpen} onOpenChange={setLoadTplOpen}>
         <DialogContent className="sm:max-w-[520px] max-h-[80vh] overflow-y-auto">
