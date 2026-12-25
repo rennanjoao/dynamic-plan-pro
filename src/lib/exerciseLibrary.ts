@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
 import { toExerciseKey } from "@/lib/workoutTypes";
+import { STOPWORDS, canonicalToken, scoreExerciseName } from "@/lib/exerciseSearch";
 import { classifyExerciseByName, type MuscleGroup } from "@/lib/muscleGroupClassifier";
 
 export const EXERCISE_GIFS_BUCKET = "exercicios-gifs";
@@ -26,20 +27,10 @@ let nameIndex: Map<string, LibraryEntry> | null = null;
 // Agora o nome também casa com o nome de exibição, os apelidos e uma forma
 // "solta" (sem preposições, parênteses, plural e acentos), sempre exata —
 // nunca por semelhança, para não mostrar o GIF de outro exercício.
-const STOPWORDS = new Set(["com", "de", "da", "do", "das", "dos", "na", "no", "nas", "nos", "em", "a", "o", "as", "os", "e", "para", "pela", "pelo", "ao", "x", "c"]);
-const TOKEN_SYNONYMS: Record<string, string> = {
-  haltere: "halter", halteres: "halter", halter: "halter", dumbbell: "halter", dumbell: "halter",
-  maquinas: "maquina", barras: "barra", cabos: "cabo",
-};
-
 /** Forma solta do nome: tokens sem preposições/plural/parênteses, em ordem alfabética. */
 export function looseExerciseKey(name: string): string {
   const base = toExerciseKey(String(name ?? "").replace(/\([^)]*\)/g, " ").replace(/[-/+]/g, " "));
-  const tokens = base.split("_").filter(Boolean).filter((t) => !STOPWORDS.has(t)).map((t) => {
-    if (TOKEN_SYNONYMS[t]) return TOKEN_SYNONYMS[t];
-    const singular = t.length > 4 && t.endsWith("s") ? t.slice(0, -1) : t;
-    return TOKEN_SYNONYMS[singular] ?? singular;
-  });
+  const tokens = base.split("_").filter(Boolean).filter((t) => !STOPWORDS.has(t)).map(canonicalToken);
   return [...new Set(tokens)].sort().join("_");
 }
 
@@ -248,8 +239,8 @@ export async function getExerciseGifUrl(
 }
 
 /**
- * Busca em memória por exercícios cujo `exercise_key`, `display_name` ou algum alias
- * contém o termo. Case/acento-insensitive.
+ * Busca em memória por exercícios pelo `exercise_key`, `display_name` ou algum alias,
+ * com as palavras em qualquer ordem. Case/acento-insensitive.
  */
 export async function searchExerciseLibrary(
   query: string,
@@ -258,16 +249,9 @@ export async function searchExerciseLibrary(
   const lib = await loadLibrary();
   const q = query.trim();
   if (!q) return [];
-  const needle = toExerciseKey(q);
   const results: Array<{ key: string; displayName: string; url: string; score: number }> = [];
   for (const entry of lib.values()) {
-    const haystacks = [entry.key, toExerciseKey(entry.displayName), ...entry.aliases.map(toExerciseKey)];
-    let score = -1;
-    for (const h of haystacks) {
-      if (h === needle) { score = 100; break; }
-      if (h.startsWith(needle)) { score = Math.max(score, 50); continue; }
-      if (h.includes(needle)) { score = Math.max(score, 10); }
-    }
+    const score = scoreExerciseName(q, [entry.key, entry.displayName, ...entry.aliases]);
     if (score >= 0) {
       results.push({ key: entry.key, displayName: entry.displayName, url: entry.url, score });
     }

@@ -24,6 +24,9 @@ import { ExerciseAudioControl } from "./ExerciseAudioControl";
 const SCOPE = "vem pronta ao adicionar este exercício para qualquer aluno (só novos treinos)";
 const short = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+/** Frases de um toque: aparecem só com o campo em uso, para não ocupar a tela. */
+const QUICK_NOTE_PHRASES = ["2 séries de reconhecimento", "1 série de aquecimento", "Descida controlada"];
+
 export function ExerciseNoteInput({
   coachId, exercise, value, onChange, className, audioPath, onAudioChange,
 }: {
@@ -65,6 +68,9 @@ export function ExerciseNoteInput({
   const useDefault = () => { if (saved) onChange(saved); };
 
   const [expanded, setExpanded] = useState(false);
+  const [inUse, setInUse] = useState(false);
+  const phrases = inUse ? QUICK_NOTE_PHRASES.filter((p) => !text.toLowerCase().includes(p.toLowerCase())) : [];
+  const addPhrase = (p: string) => onChange(text ? `${text.replace(/[.;,]+$/, "")}. ${p}` : p);
   // O botão de ampliar só aparece quando a obs não cabe numa linha (ou já está ampliada).
   const showExpand = expanded || text.length > 28;
   const icons = (showButton ? 1 : 0) + (showAudio ? 1 : 0) + (showExpand ? 1 : 0);
@@ -73,7 +79,11 @@ export function ExerciseNoteInput({
   const btn = "absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
-    <div className={cn("relative min-w-0", className)}>
+    <div
+      className={cn("relative min-w-0", className)}
+      onFocus={(e) => { if ((e.target as HTMLElement).matches("input, textarea")) setInUse(true); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setInUse(false); }}
+    >
       {/* Uma linha só; cresce apenas quando o coach clica em "ampliar" (e volta ao clicar de novo). */}
       {expanded ? (
         <AutoGrowTextarea
@@ -110,6 +120,23 @@ export function ExerciseNoteInput({
         >
           {expanded ? <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" /> : <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />}
         </button>
+      )}
+      {phrases.length > 0 && (
+        // Flutua sobre a linha de baixo: nada na tela muda de lugar ao clicar no campo.
+        <div className="absolute left-0 top-full z-40 mt-1 flex w-max max-w-[min(100%,22rem)] flex-wrap gap-1 rounded-md border border-border bg-popover p-1 shadow-md" data-testid="note-phrases">
+          {phrases.map((p) => (
+            <button
+              key={p}
+              type="button"
+              // mouseDown evita que o campo perca o foco antes do clique.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => addPhrase(p)}
+              className="rounded-full border border-border/60 px-2 py-0.5 text-[11px] text-muted-foreground hover:border-primary/50 hover:text-primary"
+            >
+              {p}
+            </button>
+          ))}
+        </div>
       )}
       {showAudio && (
         <ExerciseAudioControl

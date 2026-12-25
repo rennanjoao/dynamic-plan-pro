@@ -96,10 +96,18 @@ export function StudentAccessBlockedScreen({ userId, state, onUnblocked }: {
   }, [onUnblocked]);
 
   useEffect(() => {
-    const id = window.setInterval(() => { void recheck(); }, 15_000);
+    // Com o app em segundo plano não consulta (economiza bateria e dados);
+    // ao voltar para a tela, confere na hora.
+    const id = window.setInterval(() => { if (!document.hidden) void recheck(); }, 15_000);
     const onFocus = () => { void recheck(); };
+    const onVisible = () => { if (!document.hidden) void recheck(); };
     window.addEventListener("focus", onFocus);
-    return () => { window.clearInterval(id); window.removeEventListener("focus", onFocus); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [recheck]);
 
   const pendingCents = pending ? pending.amount_cents ?? Math.round(Number(pending.amount) * 100) : 0;

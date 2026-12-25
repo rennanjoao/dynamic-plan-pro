@@ -8,6 +8,7 @@
  * colateral moderado/forte. O resto é amarelo.
  */
 import { NEURO_SLIDERS } from "@/lib/anamnesisSchema";
+import { parsePainLines, type PainReport } from "@/lib/painReport";
 
 export type TriageSeverity = "alta" | "media";
 export type TriageArea = "saude" | "treino" | "dieta" | "rotina";
@@ -27,6 +28,21 @@ export interface TriageFeelRow {
   exercise_name: string | null;
   felt: string;
 }
+
+/** Texto escrito fora do check-in: recado do treino ou aviso de dor. */
+export interface TriageNote {
+  date: string;
+  text: string;
+}
+
+/** Nota gravada pelo próprio app quando um treino fica aberto. */
+const SYSTEM_NOTE = /^Sessão abandonada/;
+const MAX_NOTES = 4;
+
+const shortDay = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+};
 
 export const TRIAGE_AREA_LABEL: Record<TriageArea, string> = {
   saude: "Saúde", treino: "Treino", dieta: "Dieta", rotina: "Rotina",
@@ -101,6 +117,10 @@ export function buildCheckinTriage(input: {
   aiPoints?: unknown;
   /** Respostas de "onde você sentiu" desde o check-in anterior. */
   feel?: TriageFeelRow[];
+  /** Recados do fim do treino desde o check-in anterior. */
+  notes?: TriageNote[];
+  /** Avisos de "Senti dor" que chegaram no sino. */
+  painAlerts?: TriageNote[];
 }): TriageItem[] {
   const payload = input.payload;
   if (!payload) return [];
@@ -152,6 +172,10 @@ export function buildCheckinTriage(input: {
   if (is("treino_perf", "Ruim")) add("media", "treino", "Desempenho ruim nos treinos", "treino_perf");
   if (is("aerobico_orientacoes", "Não") && !painRest.has("aerobico_obs")) add("media", "treino", "Não conseguiu fazer o aeróbico", "aerobico_orientacoes", withText("aerobico_obs"));
 
+  const byMeal = Array.isArray(payload.refeicoes_dificuldade)
+    ? (payload.refeicoes_dificuldade as unknown[]).filter((v): v is string => typeof v === "string")
+    : [];
+  if (byMeal.length) add("media", "dieta", "Dificuldade marcada em refeição", "refeicoes_dificuldade", byMeal.join(" · "));
   if (is("dieta_adesao", "Desvios")) add("media", "dieta", is("refeicoes_fora", "3+") ? "Desvios na dieta · 3+ refeições fora" : "Desvios na dieta", "dieta_adesao");
   else if (is("refeicoes_fora", "3+")) add("media", "dieta", "3 ou mais refeições fora do plano", "refeicoes_fora");
   if (is("carbo_sensacao", "Pior")) add("media", "dieta", "Sentiu-se pior com carboidrato alto", "carbo_sensacao");
@@ -190,6 +214,37 @@ export function buildCheckinTriage(input: {
     if (n >= 2) add("media", "treino", `Sentiu mais a lombar em ${name} (${n}×)`);
   }
 
+  // Dor avisada durante o treino (sino e anotação do treino, sem repetir).
+  const pinned = new Set<string>();
+  const painDays = new Map<string, { report: PainReport; days: Set<string>; strong: boolean }>();
+  const plainNotes: TriageNote[] = [];
+  const addPain = (report: PainReport, date: string) => {
+    const key = `${norm(report.exercise)}|${norm(report.region)}`;
+    const cur = painDays.get(key) ?? { report, days: new Set<string>(), strong: false };
+    cur.days.add(shortDay(date));
+    cur.strong = cur.strong || report.level === "forte";
+    painDays.set(key, cur);
+  };
+  for (const alert of input.painAlerts ?? []) {
+    for (const report of parsePainLines(alert.text).pain) addPain(report, alert.date);
+  }
+  for (const note of input.notes ?? []) {
+    const { pain, rest } = parsePainLines(note.text);
+    for (const report of pain) addPain(report, note.date);
+    if (rest && !SYSTEM_NOTE.test(rest)) plainNotes.push({ date: note.date, text: rest });
+  }
+  for (const { report, days, strong } of painDays.values()) {
+    add("alta", "treino", `Dor no treino${strong ? " (forte)" : ""}: ${report.region} em ${report.exercise} · ${[...days].join(", ")}`);
+    pinned.add(items[items.length - 1].id);
+  }
+  plainNotes
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, MAX_NOTES)
+    .forEach((note) => {
+      const painful = mentionsPain(note.text);
+      add(painful ? "alta" : "media", "treino", `${painful ? "Fala de dor no recado do treino" : "Recado do treino"} · ${shortDay(note.date)}`, undefined, note.text);
+    });
+
   // Texto livre que ainda não apareceu: título da IA quando houver, senão o próprio texto.
   const ai = validAiPoints(input.aiPoints, payload);
   for (const key of TRIAGE_TEXT_FIELDS) {
@@ -215,6 +270,8 @@ export function buildCheckinTriage(input: {
     .sort((a, b) =>
       // O pedido direto de atenção é sempre o primeiro.
       Number(b.item.field === "atencao_urgente") - Number(a.item.field === "atencao_urgente")
+      // Depois, dor avisada durante o treino.
+      || Number(pinned.has(b.item.id)) - Number(pinned.has(a.item.id))
       || (a.item.severity === b.item.severity ? 0 : a.item.severity === "alta" ? -1 : 1)
       // Dentro da mesma cor, o que ela ESCREVEU vem antes das marcações simples.
       || Number(!a.item.quote) - Number(!b.item.quote)

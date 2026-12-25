@@ -3,7 +3,8 @@ import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { Loader2, Ban } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
-import { fetchCoachBlocked } from "@/lib/coachAccessStatus";
+import { blockedFromCache, fetchCoachBlocked, readCachedCoachBlocked } from "@/lib/coachAccessStatus";
+import { clearOfflineProtocol, offlineOwner, STALLED_MS } from "@/lib/offlineCache";
 import { hasCurrentConsent } from "@/lib/consent";
 import { isMinor } from "@/lib/age";
 import { ConsentGate } from "@/components/legal/ConsentGate";
@@ -41,6 +42,16 @@ export const AnamnesisGuard = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     let cancelled = false;
+    // Com o protocolo guardado no aparelho, sinal ruim não segura a tela: ela
+    // abre com o que já se sabe e a conferência termina por trás.
+    const owner = previewAs ? null : offlineOwner();
+    const showKnown = () => {
+      if (cancelled || !owner) return;
+      setHasAnamnesis((current) => current ?? readAnamnesisDone(owner) ?? null);
+      setCoachBlocked(blockedFromCache(readCachedCoachBlocked(owner)));
+      setCheckingCoach(false);
+    };
+    const hurry = owner ? setTimeout(showKnown, STALLED_MS) : undefined;
     (async () => {
       try {
         if (previewAs) {
@@ -49,12 +60,15 @@ export const AnamnesisGuard = ({ children }: { children: React.ReactNode }) => {
           if (!cancelled) { setHasAnamnesis(true); setCoachBlocked(false); }
           return;
         }
+        // Sem internet não há o que conferir no servidor.
+        if (owner && navigator.onLine === false) { showKnown(); return; }
         // getSession lê a sessão do aparelho (funciona sem internet);
         // getUser ia ao servidor e falhava offline.
         const { data: sess } = await supabase.auth.getSession();
         const userId = sess.session?.user?.id;
         if (!userId) {
-          if (!cancelled) setCoachBlocked(false);
+          // Login que não renovou por falta de rede: vale o que já se sabia.
+          if (!cancelled) setCoachBlocked(!!owner && blockedFromCache(readCachedCoachBlocked(owner)));
           return;
         }
         // Verifica se o aluno já submeteu a anamnese
@@ -119,18 +133,23 @@ export const AnamnesisGuard = ({ children }: { children: React.ReactNode }) => {
         // caso de falha de rede — ver src/lib/coachAccessStatus.ts.
         const blocked = await fetchCoachBlocked(userId);
         if (!cancelled) setCoachBlocked(blocked);
+        // Bloqueio confirmado: a cópia guardada deixa de valer.
+        if (blocked) clearOfflineProtocol();
         if (!blocked && ana?.submitted_at) {
           const access = await fetchMyAccessStatus();
+          if (access?.blocked) clearOfflineProtocol();
           if (!cancelled && access?.blocked) setAccessBlocked({ userId, state: access });
         }
       } catch {
         if (!cancelled) setCoachBlocked(false);
       } finally {
+        clearTimeout(hurry);
         if (!cancelled) setCheckingCoach(false);
       }
     })();
     return () => {
       cancelled = true;
+      clearTimeout(hurry);
     };
   }, [previewAs]);
 

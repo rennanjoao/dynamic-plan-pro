@@ -23,6 +23,8 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import PreviewModeBar from "@/components/student/PreviewModeBar";
 import PreviousProtocolButton from "@/components/student/PreviousProtocolButton";
 import { previewPayload } from "@/lib/coachPreview";
+import { withOfflineFallback } from "@/lib/offlineCache";
+import { LoadFailed, OfflineBanner } from "@/components/student/OfflineNotice";
 
 
 export default function DynamicRoutine() {
@@ -36,13 +38,17 @@ export default function DynamicRoutine() {
   useHighlightTarget();
 
 
-  const { data: planData, isLoading } = useQuery({
+  const offlineCopy = !previewAs && !draftPreview;
+  const { data: plan, isLoading, isError, refetch } = useQuery({
     queryKey: ["student-routine-json", userId, draftPreview],
     enabled: !!userId,
-    queryFn: async () => {
+    // Sem sinal a consulta precisa rodar mesmo assim, para cair na cópia do aparelho.
+    networkMode: "always",
+    refetchOnReconnect: true,
+    queryFn: () => withOfflineFallback("rotina", userId, offlineCopy, async () => {
       // 1) Fonte primária: protocols (gravação que o coach sempre garante que
       //    aconteceu — a réplica em coach_plans é "best effort" e pode falhar).
-      const { data: protocol } = await supabase
+      const { data: protocol, error: protocolError } = await supabase
         .from("protocols")
         .select("id, payload")
         .eq("student_id", userId)
@@ -51,6 +57,7 @@ export default function DynamicRoutine() {
         .order("updated_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+      if (protocolError) throw protocolError;
 
       const { data: draft } = draftPreview && protocol?.id
         ? await supabase.from("protocol_drafts").select("payload").eq("protocol_id", protocol.id).maybeSingle()
@@ -66,25 +73,28 @@ export default function DynamicRoutine() {
       // 2) Fallback: coach_plans (cópia legada) — SÓ para quem nunca teve
       //    protocolo. Se existe protocolo (ex.: o coach desativou para revisar),
       //    mostrar a cópia legada exibiria uma dieta antiga como se fosse a atual.
-      const { count: anyProtocol } = await supabase
+      const { count: anyProtocol, error: countError } = await supabase
         .from("protocols")
         .select("id", { count: "exact", head: true })
         .eq("student_id", userId)
         .eq("is_template", false);
+      if (countError) throw countError;
       if ((anyProtocol ?? 0) > 0) return null;
 
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("coach_plans")
         .select("diet_strategy_json, workout_periodization_json")
         .eq("student_id", userId)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+      if (error) throw error;
 
       return data ?? null;
-    },
+    }),
     staleTime: 60_000,
   });
+  const planData = plan?.data;
 
   // [FIX] Sem isto, se o coach publicar um protocolo novo enquanto o aluno já
   // está com esta tela aberta, ela não atualiza sozinha.
@@ -137,6 +147,8 @@ export default function DynamicRoutine() {
   }, [previewAs, isLoading, planData]);
 
   if (isLoading) return <PageLoader />;
+
+  if (isError && !plan) return <LoadFailed onRetry={() => void refetch()} onBack={() => navigate(-1)} />;
 
   // Se o coach não publicou nenhum plano
   if (!planData || (!planData.diet_strategy_json && !planData.workout_periodization_json)) {
@@ -195,6 +207,7 @@ export default function DynamicRoutine() {
 
       {/* Conteúdo Principal (100% de largura no mobile, restrito no PC) */}
       <main className="max-w-3xl mx-auto px-4 py-5 space-y-6">
+        {plan?.offlineSince && <OfflineBanner since={plan.offlineSince} onRetry={() => void refetch()} />}
         
         {/* Ferramentas de Estudante (Guias) */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2 scrollbar-hide">
@@ -202,7 +215,7 @@ export default function DynamicRoutine() {
         </div>
 
         {/* O COMPONENTE MÁGICO (Abas e Refeições) */}
-        <StructuredMealsViewer payload={safePayload} studentName={profile?.full_name ?? undefined} />
+        <StructuredMealsViewer payload={safePayload} studentName={profile?.full_name ?? undefined} canReportDifficulty={!previewAs && !draftPreview} />
 
         <ProtocolQuestionButton context="meal" variant="full" />
 

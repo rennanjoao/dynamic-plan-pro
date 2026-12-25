@@ -14,6 +14,8 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { deviceUser, withOfflineFallback } from "@/lib/offlineCache";
+import { LoadFailed, OfflineBanner } from "@/components/student/OfflineNotice";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -717,6 +719,9 @@ export default function ShoppingList() {
   const [protocolId, setProtocolId] = useState<string>("");
   const [userId, setUserId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const [days, setDays] = useState(7);
   const [persons, setPersons] = useState(1);
@@ -739,20 +744,34 @@ export default function ShoppingList() {
 
   // ── Carrega protocolo e estado salvo ────────────────────────────────────────
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!data.session?.user) { navigate("/auth"); return; }
-      const uid = previewAs || data.session.user.id;
+    deviceUser().then(async ({ id: sessionUid }) => {
+      if (!sessionUid) { navigate("/auth"); return; }
+      const uid = previewAs || sessionUid;
       setUserId(uid);
 
-      const { data: p } = await supabase
-        .from("protocols")
-        .select("id, payload, name, updated_at")
-        .eq("student_id", uid)
-        .eq("is_template", false)
-        .eq("active", true)
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      let p;
+      try {
+        const result = await withOfflineFallback("compras", uid, !previewAs && !draftPreview, async () => {
+          const { data: row, error } = await supabase
+            .from("protocols")
+            .select("id, payload, name, updated_at")
+            .eq("student_id", uid)
+            .eq("is_template", false)
+            .eq("active", true)
+            .order("updated_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (error) throw error;
+          return row;
+        });
+        p = result.data;
+        setOfflineSince(result.offlineSince);
+      } catch {
+        setLoadFailed(true);
+        setLoading(false);
+        return;
+      }
+      setLoadFailed(false);
 
       const { data: draft } = draftPreview && p?.id
         ? await supabase.from("protocol_drafts").select("payload").eq("protocol_id", p.id).maybeSingle()
@@ -783,7 +802,7 @@ export default function ShoppingList() {
 
       setLoading(false);
     });
-  }, [navigate]);
+  }, [navigate, attempt]);
 
   // ── Dados do protocolo ───────────────────────────────────────────────────────
   const meals: any[] = useMemo(() => {
@@ -1185,6 +1204,10 @@ export default function ShoppingList() {
     );
   }
 
+  if (loadFailed) {
+    return <LoadFailed onRetry={() => { setLoading(true); setAttempt((n) => n + 1); }} onBack={() => navigate(-1)} />;
+  }
+
   if (!meals.length) {
     return (
       <div style={{ minHeight: "100vh", background: "var(--color-background-tertiary)", padding: "2rem 1rem" }}>
@@ -1355,6 +1378,7 @@ export default function ShoppingList() {
         </div>
 
         <div style={{ maxWidth: 480, margin: "0 auto", padding: "1.5rem 1rem" }}>
+          {offlineSince && <div style={{ marginBottom: 12 }}><OfflineBanner since={offlineSince} onRetry={() => setAttempt((n) => n + 1)} /></div>}
           {currentChoice && (
             <>
               {/* Contexto */}
@@ -1574,6 +1598,7 @@ export default function ShoppingList() {
           </Link>
         )}
       </header>
+      {offlineSince && <div style={{ maxWidth: 480, margin: "0 auto", padding: "0.75rem 1rem 0" }}><OfflineBanner since={offlineSince} onRetry={() => setAttempt((n) => n + 1)} /></div>}
 
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "1rem" }}>
 

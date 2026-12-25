@@ -2,7 +2,8 @@
  * DietTab.tsx — aba "Dieta" do ProtocolBuilder.
  * Extraído de ProtocolBuilder.tsx sem alteração de comportamento.
  */
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { buildFoodAlerts } from "@/lib/foodAlerts";
 import { supabase } from "@/integrations/supabase/client";
 import { sb } from "@/integrations/supabase/untyped";
 import { Card } from "@/components/ui/card";
@@ -73,6 +74,9 @@ const emptySwap = () => ({ name: "", baseName: "", weight: "", rawWeight: 0, coo
  * coach não mexeu, a `substitution` antiga + as frutas automáticas (sem a marca `auto`, prontas
  * para gravar quando o coach editar).
  */
+/** Aviso de alergia/intolerância da anamnese, por nome de alimento. */
+const FoodAlertContext = createContext<(food: string) => string | null>(() => null);
+
 function editableSwaps(it: any): any[] {
   if (Array.isArray(it?.substitutions)) return it.substitutions;
   return getItemSwaps(it).list.map(({ auto: _auto, ...rest }: any) => rest);
@@ -105,6 +109,7 @@ function SortableMealCard({
 export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx }: { payload: ProtocolPayload; setPayload: (p: ProtocolPayload) => void; onOpenTemplateLibrary?: () => void; studentCtx?: StudentContext | null }) {
   const [coachId, setCoachId] = useState<string | null>(null);
   useEffect(() => { supabase.auth.getSession().then(({ data }) => { setCoachId(data.session?.user?.id ?? null); }); }, []);
+  const foodAlert = useMemo(() => buildFoodAlerts(studentCtx?.allergies), [studentCtx?.allergies]);
 
   // Backfill de __id em refeições carregadas de protocolos antigos (sem esse
   // campo) — mesmo padrão do backfill de exercícios em WorkoutsTab.tsx.
@@ -375,6 +380,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
   };
 
   return (
+    <FoodAlertContext.Provider value={foodAlert}>
     <div className="space-y-3">
       {/* Base calórica do aluno (basal, gasto e 2/1/4 g/kg): fora da barra fixa para não ocupar a tela. */}
       <EnergyBaseCard ctx={studentCtx} payload={payload} setPayload={setPayload} compact />
@@ -1090,6 +1096,7 @@ export function DietTab({ payload, setPayload, onOpenTemplateLibrary, studentCtx
         </DialogContent>
       </Dialog>
     </div>
+    </FoodAlertContext.Provider>
   );
 }
 
@@ -1319,6 +1326,8 @@ function FoodRow({
 }) {
   const [focused, setFocused] = useState(false);
   const rawQ = (it.baseName || it.name || "").toString().trim();
+  const foodAlert = useContext(FoodAlertContext);
+  const alert = foodAlert(rawQ);
   
   // Busca única (lib/foodSearch.ts): ignora acento e pontuação, ranqueia por correspondência,
   // inclui industrializados e já troca "Banana, prata, crua" por "Banana prata (crua)".
@@ -1405,6 +1414,11 @@ function FoodRow({
                     className="w-full flex items-center gap-2 text-left px-2 py-1.5 text-xs hover:bg-accent"
                   >
                     <span className="flex-1 truncate">{taco.name}</span>
+                    {foodAlert(taco.name) && (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded font-medium bg-amber-500/15 text-amber-600 border border-amber-500/40 shrink-0" title={`A anamnese cita: ${foodAlert(taco.name)}`} data-testid="food-alert-option">
+                        ⚠ atenção
+                      </span>
+                    )}
                     {taco.source === "industrial" && (
                       <span className="text-[11px] px-1.5 py-0.5 rounded font-medium bg-violet-500/10 text-violet-500 border border-violet-500/30" title={`Industrializado · ${taco.brand}`}>IND</span>
                     )}
@@ -1443,6 +1457,11 @@ function FoodRow({
         </div>
       </div>
       <QuantityFeedback it={it} showHousehold={showHousehold} emptyHint={emptyHint} />
+      {alert && !showSuggestions && (
+        <p className="flex items-center gap-1.5 text-[11px] text-amber-600 pl-1" data-testid="food-alert">
+          <AlertCircle className="w-3 h-3 shrink-0" /> Atenção: a anamnese cita {alert}.
+        </p>
+      )}
     </>
   );
 }

@@ -10,6 +10,7 @@ import {
 import { toast } from "sonner";
 import { Private, usePrivacyMode } from "@/components/coach/PrivacyMode";
 import { notificationTarget, type NotificationTarget } from "@/lib/coachNotifications";
+import { PAIN_CONTEXT } from "@/lib/painReport";
 
 interface Notification {
   id: string;
@@ -24,6 +25,7 @@ interface Notification {
 
 function contextBadgeColor(ctx: string) {
   const c = ctx.toLowerCase();
+  if (c === PAIN_CONTEXT.toLowerCase()) return "bg-red-500/15 text-red-600 border-red-500/30";
   if (c.includes("treino") || c.includes("exerc")) return "bg-blue-500/15 text-blue-600 border-blue-500/30";
   if (c.includes("dieta") || c.includes("refeição") || c.includes("meal")) return "bg-amber-500/15 text-amber-600 border-amber-500/30";
   if (c.includes("supl")) return "bg-emerald-500/15 text-emerald-600 border-emerald-500/30";
@@ -114,6 +116,7 @@ export default function CoachNotificationBell({
           const title =
             n.context === "Anamnese" ? `📋 ${who} enviou uma anamnese`
             : n.context === "Check-in" ? `✅ ${who} enviou um check-in`
+            : n.context === PAIN_CONTEXT ? `⚠️ ${who} avisou que sentiu dor no treino`
             : `Nova dúvida de ${who}`;
           toast(title, {
             description: privacyRef.current
@@ -167,7 +170,8 @@ export default function CoachNotificationBell({
           studentId: n.student_id,
           message: replyText.trim(),
           notificationId: n.id,
-          context: n.context,
+          // "Dor" sozinho ficaria estranho no e-mail da aluna.
+          context: n.context === PAIN_CONTEXT ? "Dor no treino" : n.context,
           originalMessage: n.message,
         },
       });

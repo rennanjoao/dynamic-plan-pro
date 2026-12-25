@@ -25,6 +25,7 @@ import { hiddenKindsForOption, normalizeKind } from "@/lib/mealOptions";
 import { useDietChoices } from "@/hooks/useDietChoices";
 import MealOptionPicker from "@/components/student/MealOptionPicker";
 import FoodSwapRow, { type FoodView } from "@/components/student/FoodSwapRow";
+import MealDifficulty from "@/components/student/MealDifficulty";
 
 // "Mostrar medidas caseiras ao aluno" (protocolo deste aluno → setup.showHouseholdMeasures).
 const HouseholdCtx = createContext(false);
@@ -508,8 +509,10 @@ const MEAL_ICONS = ["☀️", "🥗", "💪", "🍽️", "🌙", "⚡", "🥤", 
 
 function MealCard({
   meal, index, mode, isCooked, highPct, lowPct, supplements, isChecked, onToggleChecked, isCurrent,
-  hasPair, isRestDay, onToggleRestDay, optionIdx, onOptionChange, swapFor, onSwap,
+  hasPair, isRestDay, onToggleRestDay, optionIdx, onOptionChange, swapFor, onSwap, difficultyUserId,
 }: {
+  /** Aluna logada (fora do modo espelho): habilita marcar dificuldade na refeição. */
+  difficultyUserId?: string | null;
   meal: any;
   index: number;
   mode: CarbMode;
@@ -663,6 +666,8 @@ function MealCard({
               </p>
             </div>
           )}
+
+          {difficultyUserId && <MealDifficulty userId={difficultyUserId} meal={mealName} />}
         </div>
       )}
     </div>
@@ -676,7 +681,7 @@ function formatLiters(v: number): string {
 }
 
 // ─── Root ─────────────────────────────────────────────────────────────────────
-export default function StructuredMealsViewer({ payload, studentName }: { payload: any; studentName?: string }) {
+export default function StructuredMealsViewer({ payload, studentName, canReportDifficulty = false }: { payload: any; studentName?: string; canReportDifficulty?: boolean }) {
   const safeData = payload || {};
   const meals: any[] = Array.isArray(safeData.meals) ? safeData.meals : [];
 
@@ -969,6 +974,7 @@ export default function StructuredMealsViewer({ payload, studentName }: { payloa
             onOptionChange={(i) => choices.setOption(originalIndex, i)}
             swapFor={choices.swapFor}
             onSwap={choices.setSwap}
+            difficultyUserId={canReportDifficulty ? uid : null}
             onToggleRestDay={(meal?.pairId && validPairIds.has(meal.pairId)) ? () => {
               const pairId = String(meal.pairId);
               const currentType = selectedDayTypeByPair[pairId] ?? defaultDayType;
