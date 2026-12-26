@@ -22,7 +22,6 @@ import {
   ShoppingCart, FileEdit, Flame, User, Moon,
   ChevronDown, Heart, Eye,
 } from "lucide-react";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { SimpleProfileDialog } from "@/components/SimpleProfileDialog";
 import { StudentPrivacySection } from "@/components/legal/StudentPrivacySection";
 import { toast } from "sonner";
@@ -48,6 +47,9 @@ import { formatDatePtBR } from "@/lib/formatDate";
 
 import { localDateKey, parseDateOnly } from "@/lib/dateOnly";
 import { useStudentBusyWeek } from "@/hooks/useBusyWeek";
+import {
+  MANUAL_CONFIRM_NOTE, calcStreak, doneWorkoutDates, guidelinesSignature, readSeenGuidelines, saveSeenGuidelines,
+} from "@/lib/studentHome";
 import { nextBusyWorkoutKey, suggestBusyDayType, workoutKeyLabel } from "@/lib/busyWeek";
 // ─── localStorage helpers ───────────────────────────────────────────────────
 const DISMISSED_KEY = (uid: string) => `dismissed_alerts_${uid}`;
@@ -145,31 +147,6 @@ function StreakBadge({ streak }: { streak: number }) {
       <span className="text-xs font-bold text-primary">{streak} dias seguidos</span>
     </div>
   );
-}
-
-function calcStreak(logs: { completed_at: string | null }[]): number {
-  if (!logs.length) return 0;
-  const days = [...new Set(
-    logs
-      .filter((l) => l.completed_at)
-      .map((l) => localDateKey(l.completed_at!))
-  )].sort().reverse();
-
-  const today     = localDateKey();
-  const yesterdayDate = new Date(); yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterday = localDateKey(yesterdayDate);
-  if (days[0] !== today && days[0] !== yesterday) return 0;
-
-  let streak = 0;
-  let cursor = new Date(days[0]);
-  for (const day of days) {
-    const d    = new Date(day);
-    const diff = Math.round((cursor.getTime() - d.getTime()) / 86400000);
-    if (diff > 1) break;
-    streak++;
-    cursor = d;
-  }
-  return streak;
 }
 
 // ─── Skeletons ───────────────────────────────────────────────────────────────
@@ -338,16 +315,15 @@ export default function StudentArea() {
     };
   }, [busyWeek, todayPlan]);
 
-  // Diretrizes liberadas pelo coach → card "Diretrizes & Suplementação" pisca em verde.
-  const guidelinesHighlight = useMemo(() => {
-    const payload = activeProtocol?.payload ?? null;
-    const g = (payload?.guidelines ?? {}) as Record<string, unknown>;
-    const hasGuidelineText = ["training", "diet", "weekOrganization", "supplementation"].some(
-      (k) => typeof g[k] === "string" && (g[k] as string).trim().length > 0,
-    );
-    const hasSupplements = Array.isArray(payload?.supplements) && (payload.supplements as unknown[]).length > 0;
-    return hasGuidelineText || hasSupplements;
-  }, [activeProtocol]);
+  // Diretrizes novas ou alteradas pelo coach → card destacado até a aluna abrir.
+  const guidelinesVersion = useMemo(() => guidelinesSignature(activeProtocol?.payload), [activeProtocol]);
+  const [seenGuidelines, setSeenGuidelines] = useState<string | null>(null);
+  useEffect(() => { if (userId) setSeenGuidelines(readSeenGuidelines(userId)); }, [userId]);
+  const guidelinesHighlight = !!guidelinesVersion && guidelinesVersion !== seenGuidelines;
+  const openGuidelines = () => {
+    if (userId && guidelinesVersion && !previewAs) saveSeenGuidelines(userId, guidelinesVersion);
+    navigate(`/supplements${previewAs ? `?${previewQS}` : ''}`);
+  };
 
   const queryClientSA = useQueryClient();
   const todayKeyStr = localDateKey();
@@ -362,18 +338,29 @@ export default function StudentArea() {
     },
   });
 
+  const { data: manualLogs } = useQuery({
+    queryKey: ["student-manual-workouts", userId],
+    enabled: !!userId,
+    staleTime: 1000 * 60 * 5,
+    queryFn: async () => {
+      const { data } = await supabase.from("workout_sessions").select("started_at").eq("user_id", userId!).eq("notes", MANUAL_CONFIRM_NOTE).order("started_at", { ascending: false }).limit(60);
+      return data ?? [];
+    },
+  });
+
   const confirmWorkout = useMutation({
     mutationFn: async () => {
       if (!userId || todayPlanEff?.tipo !== "treino") return;
       const now = new Date().toISOString();
       const { error } = await (supabase as never as { from: (t: string) => any }).from("workout_sessions").insert({
-        user_id: userId, workout_key: todayPlanEff.letra, workout_label: todayPlanEff.foco ?? null, started_at: now, ended_at: now, block_number: 1, is_deload_week: false, notes: "Confirmado manualmente pelo aluno",
+        user_id: userId, workout_key: todayPlanEff.letra, workout_label: todayPlanEff.foco ?? null, started_at: now, ended_at: now, block_number: 1, is_deload_week: false, notes: MANUAL_CONFIRM_NOTE,
       });
       if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Treino de hoje confirmado!");
       queryClientSA.invalidateQueries({ queryKey: ["student-today-session", userId, todayKeyStr] });
+      queryClientSA.invalidateQueries({ queryKey: ["student-manual-workouts", userId] });
     },
   });
 
@@ -451,9 +438,10 @@ export default function StudentArea() {
   const markSlotEmpty = useCallback((key: string, empty: boolean) => {
     setEmptySlots((prev) => (prev[key] === empty ? prev : { ...prev, [key]: empty }));
   }, []);
-  const streak = calcStreak(workoutLogs ?? []);
+  const doneDates = doneWorkoutDates(workoutLogs, manualLogs);
+  const streak = calcStreak(doneDates);
   const todayStr = localDateKey();
-  const trainedToday = (workoutLogs ?? []).some((l) => !!l.completed_at && localDateKey(l.completed_at) === todayStr);
+  const trainedToday = doneDates.some((d) => localDateKey(d) === todayStr);
 
   const dismissAlert = (id: string) => {
     if (!userId) return;
@@ -598,7 +586,10 @@ export default function StudentArea() {
                   <StreakBadge streak={streak} />
                   {streak < 2 && (
                     <p className="text-xs text-muted-foreground">
-                      {trainedToday ? "Treino feito hoje ✓" : "Nenhum treino hoje ainda"}
+                      {trainedToday
+                        ? "Treino feito hoje ✓"
+                        : todayPlanEff?.tipo === "descanso" ? "Hoje é dia de descanso"
+                        : todayPlanEff?.tipo === "treino" ? "Nenhum treino hoje ainda" : null}
                     </p>
                   )}
                 </div>
@@ -606,7 +597,6 @@ export default function StudentArea() {
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={() => setShowProfile(true)} className="h-9">
               <User className="w-4 h-4 sm:mr-1.5" />
               <span className="hidden sm:inline">Perfil</span>
@@ -761,7 +751,7 @@ export default function StudentArea() {
         {/* Aviso fixo: as diretrizes ficam na tela "Diretrizes & Suplementação". */}
         <button
           type="button"
-          onClick={() => navigate(`/supplements${previewAs ? `?${previewQS}` : ''}`)}
+          onClick={openGuidelines}
           className="w-full text-left rounded-xl border border-primary/30 bg-primary/5 p-3.5 flex items-start gap-3 hover:border-primary/50 transition-colors"
         >
           <AlertCircle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
@@ -791,7 +781,7 @@ export default function StudentArea() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-bold text-foreground">Treino</h3>
-                  {logsLoading ? <WorkoutBadgeSkeleton /> : trainedToday ? <Badge variant="default" className="text-[11px] px-2 py-0.5">✓ Feito hoje</Badge> : <Badge variant="secondary" className="text-[11px] px-2 py-0.5">Pendente</Badge>}
+                  {logsLoading ? <WorkoutBadgeSkeleton /> : trainedToday ? <Badge variant="default" className="text-[11px] px-2 py-0.5">✓ Feito hoje</Badge> : todayPlanEff?.tipo === "treino" ? <Badge variant="secondary" className="text-[11px] px-2 py-0.5">Pendente</Badge> : null}
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">Séries, cadência e diretrizes biomecânicas.</p>
                 {protocolLoading ? <ProtocolHintSkeleton /> : hasProtocol === false && <p className="text-[11px] text-muted-foreground/80 italic mt-1">Aguardando protocolo.</p>}
@@ -802,12 +792,15 @@ export default function StudentArea() {
 
         <div className="grid grid-cols-2 gap-3">
           {secondaryModules.map((mod) => (
-            <Card key={mod.title} className={`transition-colors hover:border-primary/30 bg-card/60 border ${mod.border} cursor-pointer ${(mod.title === "Evolução" && hasUnreadFeedback) || (mod.title === "Diretrizes & Suplementação" && guidelinesHighlight) ? "animate-pulse ring-2 ring-primary/40" : ""}`} onClick={() => navigate(mod.route)}>
+            <Card key={mod.title} className={`transition-colors hover:border-primary/30 bg-card/60 border ${mod.border} cursor-pointer ${mod.title === "Evolução" && hasUnreadFeedback ? "animate-pulse ring-2 ring-primary/40" : mod.title === "Diretrizes & Suplementação" && guidelinesHighlight ? "ring-2 ring-primary/40" : ""}`} onClick={() => (mod.title === "Diretrizes & Suplementação" ? openGuidelines() : navigate(mod.route))}>
               <CardContent className="p-4">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${mod.bg}`}>
                   <mod.icon className={`w-5 h-5 ${mod.color}`} />
                 </div>
                 <h3 className="font-bold text-foreground text-sm">{mod.title}</h3>
+                {mod.title === "Diretrizes & Suplementação" && guidelinesHighlight && (
+                  <Badge variant="default" className="mt-1 text-[11px] px-2 py-0.5">Novo</Badge>
+                )}
                 <p className="text-[11px] text-muted-foreground mt-0.5">{mod.description}</p>
                 {(mod as any).showAnamnesisEdit && anamnesisMeta?.submitted_at && canEditAnamnesis && (
                   <button className="mt-2 flex items-center gap-1 text-[11px] text-foreground hover:text-foreground" onClick={(e) => { e.stopPropagation(); navigate(`/anamnesis?mode=edit${previewAs ? `&${previewQS}` : ''}`); }}>

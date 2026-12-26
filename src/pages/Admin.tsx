@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, LogOut, Users, Link2, DollarSign, Activity, User, Dumbbell, Sparkles, Bell, Bot } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { TrainerManagement } from "@/components/admin/TrainerManagement";
@@ -47,7 +46,6 @@ const Admin = () => {
         </Link>
 
         <div className="absolute right-6 top-6 flex items-center gap-1">
-          <ThemeToggle className="text-white/90 hover:text-white hover:bg-white/10" />
           <Button
             variant="ghost"
             onClick={() => setShowProfile(true)}
