@@ -44,6 +44,7 @@ export default function AlunaHome({ scenario }: { scenario: AlunaScenario }) {
   const [toast, setToast] = useState<ToastData | null>(null);
   const [checkinSent, setCheckinSent] = useState(false);
   const [billingPaid, setBillingPaid] = useState(false);
+  const [payMethod, setPayMethod] = useState<"pix" | "card" | null>(null);
   const [guidelinesRead, setGuidelinesRead] = useState(false);
   const clearToast = useCallback(() => setToast(null), []);
   const say = (text: string, undo?: () => void) => setToast({ id: Date.now(), text, undo });
@@ -58,6 +59,7 @@ export default function AlunaHome({ scenario }: { scenario: AlunaScenario }) {
   const late = scenario === "late" && !checkinSent;
   const billing = scenario === "billing" && !billingPaid;
   const nextCheckin = checkinSent ? 14 : 6;
+  const dueDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toLocaleDateString("pt-BR");
   const weeks = [3, 4, 3, week.filter((d) => d.done).length];
   const total = weeks.reduce((a, b) => a + b, 0);
 
@@ -237,10 +239,27 @@ export default function AlunaHome({ scenario }: { scenario: AlunaScenario }) {
         </Sheet>
       )}
       {panel === "billing" && (
-        <Sheet title="Pagar mensalidade" subtitle="R$ 150,00, valor de exemplo" onClose={() => setPanel(null)}>
-          <p className="ep-note">PIX copia e cola</p>
-          <p className="ep-code">00020126-CODIGO-DE-EXEMPLO-NAO-PAGAVEL</p>
-          <button type="button" className="ep-primary" onClick={() => { setBillingPaid(true); setPanel(null); say("Código copiado (simulação)"); }}>Copiar código</button>
+        <Sheet title="Pagar mensalidade" subtitle={`R$ 150,00, vence ${dueDate} (valor de exemplo)`} onClose={() => setPanel(null)}>
+          <p className="ep-note">Forma de pagamento</p>
+          <div className="ep-seg ep-pay" role="group" aria-label="Forma de pagamento">
+            <button type="button" aria-pressed={payMethod === "pix"} onClick={() => setPayMethod("pix")}>PIX</button>
+            <button type="button" aria-pressed={payMethod === "card"} onClick={() => setPayMethod("card")}>Cartão de crédito</button>
+          </div>
+          {payMethod === "pix" && (
+            <>
+              <p className="ep-note">Chave PIX</p>
+              <p className="ep-code">contato@eliteprimehub.com.br</p>
+              <button type="button" className="ep-primary" onClick={() => say("Chave copiada (simulação)")}>Copiar chave</button>
+              <button type="button" className="ep-secondary" onClick={() => { setBillingPaid(true); setPanel(null); say("Treinador avisado (simulação)"); }}>Já efetuei o pagamento</button>
+            </>
+          )}
+          {payMethod === "card" && (
+            <>
+              <p className="ep-note">Mensagem que vai para o WhatsApp do treinador</p>
+              <p className="ep-code">{`Oi! Preciso do link de pagamento para pagar minha mensalidade no cartão de crédito. Valor: R$ 150,00, vencimento ${dueDate}.`}</p>
+              <button type="button" className="ep-primary" onClick={() => say("No app, abre o WhatsApp com essa mensagem")}>Pedir link no WhatsApp</button>
+            </>
+          )}
         </Sheet>
       )}
       {panel === "progress" && (

@@ -290,6 +290,8 @@
 .ep-list + button { margin-top: 8px; }
 .ep-root .ep-menu button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--hair); }
 .ep-note { color: var(--ink3); font-size: 13px; }
+.ep-root .ep-pay { display: flex; }
+.ep-root .ep-pay button { flex: 1; justify-content: center; min-height: 40px; }
 .ep-code { padding: 12px; border: 1px dashed var(--hair); border-radius: 12px; font-size: 13px; word-break: break-all; color: var(--ink2); }
 .ep-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
 .ep-stats dt { font-size: 12px; color: var(--ink3); }
@@ -324,3 +326,4 @@
 @keyframes ep-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes ep-fade { from { opacity: 0; } }
 @keyframes ep-up { from { transform: translateY(24px); opacity: 0.4; } }
+.ep-root:has(.ep-sheet) .ep-toast-zone { bottom: auto; top: 12px; }
