@@ -20,6 +20,7 @@ const ROUTES_WITH_OWN_HEADER = new Set<string>([
   "/coach",
   "/admin",
   "/shopping-list",
+  "/preview-dashboard",
 ]);
 
 export const NavigationControls = () => {

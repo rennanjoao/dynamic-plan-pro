@@ -16,7 +16,7 @@ const FitnessChatBot = lazyWithRetry(() =>
   import("@/components/fitness/FitnessChatBot").then((m) => ({ default: m.FitnessChatBot })),
 );
 
-const HIDDEN_ROUTES = new Set(["/", "/auth", "/admin-login", "/student", "/anamnesis", "/workout-plan"]);
+const HIDDEN_ROUTES = new Set(["/", "/auth", "/admin-login", "/student", "/anamnesis", "/workout-plan", "/preview-dashboard"]);
 
 /** Retorna data/hora atual do browser do usuário — nunca do servidor */
 function getCurrentDateContext() {
