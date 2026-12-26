@@ -26,6 +26,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
 import { Clock, CalendarCheck, AlertTriangle, TrendingUp, ArrowRight, X, Flame } from "lucide-react";
 import { localDateKey } from "@/lib/dateOnly";
+import { daysSince, feedbackCountdownKey, fetchFeedbackCountdown } from "@/lib/feedbackCountdown";
 
 interface Props {
   userId: string;
@@ -39,13 +40,6 @@ interface Props {
   snoozedUntil?: string | null;
 }
 
-function daysSince(iso: string | null | undefined): number | null {
-  if (!iso) return null;
-  const t = new Date(iso).getTime();
-  if (isNaN(t)) return null;
-  return Math.floor((Date.now() - t) / 86_400_000);
-}
-
 export default function FeedbackCountdownAlert({ userId, dismissed, onDismiss, warningDays, criticalDays, snoozedUntil }: Props) {
   const navigate = useNavigate();
 
@@ -57,31 +51,9 @@ export default function FeedbackCountdownAlert({ userId, dismissed, onDismiss, w
   const preDay = Math.max(warning - 1, 1);
 
   const { data } = useQuery({
-    queryKey: ["student-feedback-countdown", userId],
+    queryKey: feedbackCountdownKey(userId),
     enabled: !!userId,
-    queryFn: async () => {
-      const [{ data: ci }, { data: proto }] = await Promise.all([
-        supabase
-          .from("check_ins")
-          .select("submitted_at")
-          .eq("student_id", userId)
-          .order("submitted_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase as any)
-          .from("protocols")
-          .select("student_first_viewed_at")
-          .eq("student_id", userId)
-          .not("student_first_viewed_at", "is", null)
-          .order("student_first_viewed_at", { ascending: true })
-          .limit(1)
-          .maybeSingle(),
-      ]);
-      const lastCheckin = ci?.submitted_at ?? null;
-      const firstOpened = (proto as { student_first_viewed_at?: string | null } | null)?.student_first_viewed_at ?? null;
-      return { lastCheckin, firstOpened };
-    },
+    queryFn: () => fetchFeedbackCountdown(userId),
   });
 
   if (!data) return null;

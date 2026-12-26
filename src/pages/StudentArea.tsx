@@ -40,6 +40,7 @@ import { useTutorialFromUrl } from "@/hooks/useTutorialFromUrl";
 import WhatsNewHistoryLink from "@/components/student/WhatsNewHistoryLink";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { BillingPayment } from "@/components/student/BillingPayment";
+import StudentHomeNext from "@/components/student/home/StudentHomeNext";
 import { StudentPlanCard } from "@/components/student/StudentPlanCard";
 import { usePartnerProfile } from "@/hooks/usePartnerships";
 import { formatDatePtBR } from "@/lib/formatDate";
@@ -219,6 +220,20 @@ export default function StudentArea() {
       }
     });
   }, [navigate, previewAs]);
+
+  // Tela inicial nova, em conferência: só o admin vê, e só no modo espelho.
+  const [newHomeOn, setNewHomeOn] = useState(true);
+  const { data: canSeeNewHome } = useQuery({
+    queryKey: ["student-new-home-access"],
+    enabled: !!previewAs,
+    queryFn: async () => {
+      const { id } = await deviceUser();
+      if (!id) return false;
+      const { data } = await supabase.rpc("has_role", { _user_id: id, _role: "admin" });
+      return !!data;
+    },
+  });
+  const showNewHome = !!previewAs && !!canSeeNewHome && newHomeOn;
 
   // ─── Queries (Agora puxam do aluno se previewAs estiver ativo) ───
   const { data: profile, isLoading: profileLoading } = useQuery({
@@ -502,29 +517,38 @@ export default function StudentArea() {
     });
   }
 
-  return (
-    <div className="min-h-screen bg-background pb-12">
-      
-      {/* MODO ESPELHO (IMPERSONATION) BAR */}
-      {previewAs && (
-        <div className="bg-secondary/95 backdrop-blur shadow-none sticky top-0 z-50 text-primary-foreground px-4 py-2.5 flex items-center justify-between border-b border-secondary/30">
-          <div className="flex items-center gap-2 min-w-0">
-            <Eye className="w-4 h-4 shrink-0" />
-            <span className="text-[11px] sm:text-xs font-medium truncate">
-              Visualizando como <strong className="font-bold">{profile?.full_name || "Aluno"}</strong>
-            </span>
-          </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="h-7 px-3 text-[11px] sm:text-xs bg-primary text-foreground hover:bg-primary/90 shrink-0 font-bold"
-            onClick={() => window.close()} // Fecha a aba do modo espelho e volta pro painel
-          >
-            Sair do Preview
-          </Button>
-        </div>
+  const mirrorBar = previewAs && (
+    <div className="bg-secondary/95 backdrop-blur shadow-none sticky top-0 z-50 text-primary-foreground px-4 py-2.5 flex items-center justify-between border-b border-secondary/30">
+      <div className="flex items-center gap-2 min-w-0">
+        <Eye className="w-4 h-4 shrink-0 text-foreground" />
+        <span className="text-[11px] sm:text-xs font-medium truncate text-foreground">
+          <span className="hidden sm:inline">Visualizando como </span><strong className="font-bold">{profile?.full_name || "Aluno"}</strong>
+        </span>
+      </div>
+      {canSeeNewHome && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 ml-auto mr-2 px-3 text-[11px] sm:text-xs text-foreground shrink-0"
+          onClick={() => setNewHomeOn((v) => !v)}
+        >
+          {newHomeOn ? "Ver tela atual" : "Ver tela nova"}
+        </Button>
       )}
+      <Button
+        size="sm"
+        variant="secondary"
+        className="h-7 px-3 text-[11px] sm:text-xs bg-primary text-foreground hover:bg-primary/90 shrink-0 font-bold"
+        onClick={() => window.close()} // Fecha a aba do modo espelho e volta pro painel
+      >
+        Sair do Preview
+      </Button>
+    </div>
+  );
 
+  // Iguais nas duas telas: boas-vindas, vídeo, novidades e perfil.
+  const commonDialogs = (
+    <>
       <StudentOnboardingCard userId={userId} onBusyChange={setOnboardingBusy} />
       {!previewAs && (
         <TutorialVideoDialog
@@ -536,6 +560,130 @@ export default function StudentArea() {
       )}
       {/* Novidades da plataforma: desligado no Modo Espelho do coach (não consome o aviso do aluno) */}
       <WhatsNewHost enabled={!previewAs} />
+
+      {userId && (
+        <SimpleProfileDialog
+          userId={userId}
+          open={showProfile}
+          onClose={() => setShowProfile(false)}
+          footer={!previewAs ? <StudentPrivacySection studentId={userId} /> : undefined}
+        />
+      )}
+    </>
+  );
+
+  const alertsBlock = (() => {
+    const billingActive = !!billingAlert && !dismissedAlerts.includes(billingAlert.id);
+    const billingNode = billingActive && billingAlert && (
+      <div className="bg-primary/10 border border-primary/20 rounded-xl p-4 relative shadow-none">
+      <button onClick={dismissBillingAlert} disabled={notifyingCoach || !!previewAs} className="absolute top-3 right-3 text-primary hover:text-primary disabled:opacity-50">
+        <X className="w-4 h-4" />
+      </button>
+      <div className="flex items-start gap-3">
+        <AlertCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+        <div className="space-y-1 w-full">
+          <h3 className="text-sm font-bold text-primary dark:text-primary">
+            {billingAlert.diffDays < 0
+              ? `Mensalidade atrasada há ${Math.abs(billingAlert.diffDays)} dia(s)`
+              : billingAlert.diffDays === 0 ? "Mensalidade vence hoje!"
+              : `Mensalidade vence em ${billingAlert.diffDays} dias`}
+          </h3>
+          <BillingPayment userId={userId} pixKey={billingAlert.pixKey} amount={Number(billingAlert.amount)} dueDate={billingAlert.dueDate} />
+          <div className="pt-2">
+            <Button size="sm" variant="ghost" onClick={dismissBillingAlert} disabled={notifyingCoach || !!previewAs} className="h-8 px-2 text-xs text-muted-foreground">
+              Já efetuei o pagamento / Ocultar
+            </Button>
+          </div>
+        </div>
+      </div>
+      </div>
+    );
+
+    const slots = [
+      { key: "billing",   node: billingNode || null, known: billingActive },
+      { key: "trainer",   node: <TrainerAlert coachName={coachLink?.full_name} /> },
+      { key: "countdown", node: userId ? <FeedbackCountdownAlert userId={userId} dismissed={dismissedAlerts} onDismiss={dismissAlert} warningDays={coachLink?.warningDays ?? undefined} criticalDays={coachLink?.criticalDays ?? undefined} snoozedUntil={coachLink?.snoozedUntil} /> : null },
+      { key: "updates",   node: <CoachUpdatesCard /> },
+    ];
+
+    let activeIndex = -1;
+    let hiddenCount = 0;
+    const rendered = slots.map((s) => {
+      if (!s.node) return null;
+      const active = s.known !== undefined ? s.known : emptySlots[s.key] !== true;
+      if (active) activeIndex += 1;
+      const collapsed = active && !alertsExpanded && activeIndex >= (showNewHome ? 1 : 2);
+      if (collapsed) hiddenCount += 1;
+      return (
+        <AlertSlot key={s.key} hidden={collapsed} onEmptyChange={(empty) => markSlotEmpty(s.key, empty)}>
+          {s.node}
+        </AlertSlot>
+      );
+    });
+
+    return (
+      <div className="space-y-4">
+        {rendered}
+        {(hiddenCount > 0 || alertsExpanded) && (
+          <button type="button" onClick={() => setAlertsExpanded((v) => !v)} className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-border/60 bg-card/60 px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground">
+            <ChevronDown className={`w-3.5 h-3.5 ${alertsExpanded ? "rotate-180" : ""}`} />
+            {alertsExpanded ? "Mostrar menos" : `Você tem ${hiddenCount} atualizaç${hiddenCount === 1 ? "ão" : "ões"}`}
+          </button>
+        )}
+        {!showNewHome && <CoachUpdatesHistoryLink />}
+      </div>
+    );
+  })();
+
+  if (showNewHome) {
+    return (
+      <div className="min-h-screen eph-page">
+        {mirrorBar}
+        {commonDialogs}
+        <main>
+          <StudentHomeNext
+            userId={userId}
+            previewQS={previewQS}
+            name={profile?.full_name || ""}
+            nameLoading={profileLoading}
+            streak={streak}
+            trainedToday={trainedToday}
+            doneDates={doneDates}
+            logsLoading={logsLoading}
+            payload={activeProtocol?.payload ?? null}
+            protocolLoading={protocolLoading}
+            hasProtocol={hasProtocol}
+            today={todayPlanEff}
+            todayRegistered={!!todayConfirmed}
+            confirmDisabled={confirmWorkout.isPending || !!previewAs}
+            onConfirm={() => confirmWorkout.mutate()}
+            nudge={dailyNudge}
+            guidelinesNew={guidelinesHighlight}
+            onOpenGuidelines={openGuidelines}
+            unreadFeedback={!!hasUnreadFeedback}
+            anamnesisEditsLeft={canEditAnamnesis ? 2 - anamnesisEdits : 0}
+            warningDays={coachLink?.warningDays ?? undefined}
+            snoozedUntil={coachLink?.snoozedUntil}
+            coachName={coachLink?.full_name}
+            isPartner={partnerProfile?.status === "active"}
+            alerts={alertsBlock}
+            planCard={<StudentPlanCard userId={userId} />}
+            footer={<div className="flex flex-col items-center gap-3"><CoachUpdatesHistoryLink /><WhatsNewHistoryLink enabled={!previewAs} /></div>}
+            onProfile={() => setShowProfile(true)}
+            onLogout={previewAs ? undefined : handleLogout}
+          />
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background pb-12">
+      
+      {/* MODO ESPELHO (IMPERSONATION) BAR */}
+      {mirrorBar}
+
+      {commonDialogs}
 
       {/* ── Header ── */}
       <header className={`bg-card border-b border-border/50 shadow-none ${!previewAs ? 'sticky top-0 z-10' : ''}`}>
@@ -584,15 +732,6 @@ export default function StudentArea() {
           </div>
         </div>
       </header>
-
-      {userId && (
-        <SimpleProfileDialog
-          userId={userId}
-          open={showProfile}
-          onClose={() => setShowProfile(false)}
-          footer={!previewAs ? <StudentPrivacySection studentId={userId} /> : undefined}
-        />
-      )}
 
       <main className="max-w-4xl mx-auto px-4 py-5 space-y-4">
 
@@ -658,68 +797,7 @@ export default function StudentArea() {
         )}
 
         {/* ── Alertas (Omitido para não estender visualmente. Funciona igual antes) ── */}
-        {(() => {
-          const billingActive = !!billingAlert && !dismissedAlerts.includes(billingAlert.id);
-          const billingNode = billingActive && billingAlert && (
-            <div className="bg-primary/10 border border-primary/20 rounded-xl p-4 relative shadow-none">
-            <button onClick={dismissBillingAlert} disabled={notifyingCoach || !!previewAs} className="absolute top-3 right-3 text-primary hover:text-primary disabled:opacity-50">
-              <X className="w-4 h-4" />
-            </button>
-            <div className="flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-              <div className="space-y-1 w-full">
-                <h3 className="text-sm font-bold text-primary dark:text-primary">
-                  {billingAlert.diffDays < 0
-                    ? `Mensalidade atrasada há ${Math.abs(billingAlert.diffDays)} dia(s)`
-                    : billingAlert.diffDays === 0 ? "Mensalidade vence hoje!"
-                    : `Mensalidade vence em ${billingAlert.diffDays} dias`}
-                </h3>
-                <BillingPayment userId={userId} pixKey={billingAlert.pixKey} amount={Number(billingAlert.amount)} dueDate={billingAlert.dueDate} />
-                <div className="pt-2">
-                  <Button size="sm" variant="ghost" onClick={dismissBillingAlert} disabled={notifyingCoach || !!previewAs} className="h-8 px-2 text-xs text-muted-foreground">
-                    Já efetuei o pagamento / Ocultar
-                  </Button>
-                </div>
-              </div>
-            </div>
-            </div>
-          );
-
-          const slots = [
-            { key: "billing",   node: billingNode || null, known: billingActive },
-            { key: "trainer",   node: <TrainerAlert coachName={coachLink?.full_name} /> },
-            { key: "countdown", node: userId ? <FeedbackCountdownAlert userId={userId} dismissed={dismissedAlerts} onDismiss={dismissAlert} warningDays={coachLink?.warningDays ?? undefined} criticalDays={coachLink?.criticalDays ?? undefined} snoozedUntil={coachLink?.snoozedUntil} /> : null },
-            { key: "updates",   node: <CoachUpdatesCard /> },
-          ];
-
-          let activeIndex = -1;
-          let hiddenCount = 0;
-          const rendered = slots.map((s) => {
-            if (!s.node) return null;
-            const active = s.known !== undefined ? s.known : emptySlots[s.key] !== true;
-            if (active) activeIndex += 1;
-            const collapsed = active && !alertsExpanded && activeIndex >= 2;
-            if (collapsed) hiddenCount += 1;
-            return (
-              <AlertSlot key={s.key} hidden={collapsed} onEmptyChange={(empty) => markSlotEmpty(s.key, empty)}>
-                {s.node}
-              </AlertSlot>
-            );
-          });
-
-          return (
-            <div className="space-y-4">
-              {rendered}
-              {(hiddenCount > 0 || alertsExpanded) && (
-                <button type="button" onClick={() => setAlertsExpanded((v) => !v)} className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-border/60 bg-card/60 px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground">
-                  <ChevronDown className={`w-3.5 h-3.5 ${alertsExpanded ? "rotate-180" : ""}`} />
-                  {alertsExpanded ? "Mostrar menos" : `Você tem ${hiddenCount} atualizaç${hiddenCount === 1 ? "ão" : "ões"}`}
-                </button>
-              )}
-              <CoachUpdatesHistoryLink />
-            </div>
-          );
-        })()}
+        {alertsBlock}
 
         <StudentPlanCard userId={userId} />
 
