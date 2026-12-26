@@ -14,6 +14,7 @@ import { sb } from "@/integrations/supabase/untyped";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePlanCheckout } from "@/hooks/usePlanCheckout";
+import { PlanChargePayment } from "@/components/student/PlanChargePayment";
 import { fetchContractParty, type CatalogPlanLike } from "@/lib/serviceContract";
 import {
   fetchMyAccessStatus, fetchMyPlanQuotes, formatBRL, formatDay, formatDiscountBp,
@@ -29,6 +30,7 @@ interface PendingCharge {
   plan_slug: string | null;
   plan_cycle_months: number | null;
   plan_name_snapshot: string | null;
+  subscription_id: string | null;
 }
 
 const RETURN_INFO: Record<string, string> = {
@@ -61,7 +63,7 @@ export function StudentAccessBlockedScreen({ userId, state, onUnblocked }: {
     queryFn: async (): Promise<PendingCharge | null> => {
       const { data } = await sb
         .from("coach_finances")
-        .select("id, description, amount, amount_cents, due_date, plan_slug, plan_cycle_months, plan_name_snapshot, charge_kind")
+        .select("id, description, amount, amount_cents, due_date, plan_slug, plan_cycle_months, plan_name_snapshot, charge_kind, subscription_id")
         .eq("student_id", userId)
         .eq("status", "pending")
         .order("due_date", { ascending: true });
@@ -111,14 +113,6 @@ export function StudentAccessBlockedScreen({ userId, state, onUnblocked }: {
   }, [recheck]);
 
   const pendingCents = pending ? pending.amount_cents ?? Math.round(Number(pending.amount) * 100) : 0;
-  const pendingPlan = pending?.plan_slug
-    ? {
-        slug: pending.plan_slug,
-        name: pending.plan_name_snapshot ?? state.plan_name ?? "Plano",
-        duration_months: pending.plan_cycle_months ?? 1,
-        kind: plans.find((p) => p.slug === pending.plan_slug)?.kind ?? "coaching",
-      }
-    : null;
   const since = state.overdue_since ? formatDay(state.overdue_since) : null;
 
   return (
@@ -150,14 +144,11 @@ export function StudentAccessBlockedScreen({ userId, state, onUnblocked }: {
               </div>
               <p className="text-base font-bold text-foreground shrink-0">{formatBRL(pendingCents)}</p>
             </div>
-            <Button
-              className="w-full"
-              disabled={busy === "pending"}
-              onClick={() => void pay({ finance_id: pending.id }, "pending", pendingPlan, pendingCents)}
-            >
-              {busy === "pending" && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />}
-              Pagar {formatBRL(pendingCents)}
-            </Button>
+            <PlanChargePayment
+              userId={userId}
+              charge={pending}
+              pixHint={'Depois de pagar, avise seu treinador em "Falar com o coach": ele libera o acesso.'}
+            />
           </section>
         )}
 

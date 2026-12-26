@@ -2,26 +2,33 @@
  * Forma de pagamento no aviso de mensalidade.
  *
  * PIX mostra a chave que o treinador cadastrou no Perfil; cartão abre o
- * WhatsApp dele com o pedido do link. Nada aqui dá baixa: quem confirma o
- * pagamento é o treinador.
+ * WhatsApp dele com o pedido do link; com plano configurado há também o link
+ * direto do plano (Mercado Pago). Nada aqui dá baixa: o link direto é
+ * confirmado pelo webhook, o resto pelo treinador.
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, MessageCircle } from "lucide-react";
+import { Check, Copy, Link2, Loader2, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { fetchContractParty } from "@/lib/serviceContract";
 import { cardLinkWhatsappUrl } from "@/lib/billingPayment";
 import { formatBRL, formatDay } from "@/lib/studentAccess";
 
-interface Props {
+export interface BillingPaymentProps {
   userId: string;
   pixKey: string | null;
   amount: number;
-  dueDate: string;
+  dueDate: string | null;
+  /** O que dizer depois da chave PIX (muda conforme a tela). */
+  pixHint?: string;
+  /** Link direto do plano. Só vem quando a aluna tem plano configurado. */
+  direct?: { busy: boolean; disabled?: boolean; onPay: () => void } | null;
 }
 
-export function BillingPayment({ userId, pixKey, amount, dueDate }: Props) {
+const DEFAULT_PIX_HINT = 'Depois de pagar, toque em "Já efetuei o pagamento" para avisar seu treinador.';
+
+export function BillingPayment({ userId, pixKey, amount, dueDate, pixHint = DEFAULT_PIX_HINT, direct }: BillingPaymentProps) {
   const [method, setMethod] = useState<"pix" | "card" | null>(null);
   const [copied, setCopied] = useState(false);
   const { data: whatsapp, isLoading } = useQuery({
@@ -47,7 +54,7 @@ export function BillingPayment({ userId, pixKey, amount, dueDate }: Props) {
     <div className="space-y-2 pt-1">
       <p className="text-sm text-foreground">
         <span className="font-semibold tabular-nums">{formatBRL(Math.round(amount * 100))}</span>
-        <span className="text-muted-foreground">, vencimento {formatDay(dueDate)}</span>
+        {dueDate && <span className="text-muted-foreground">, vencimento {formatDay(dueDate)}</span>}
       </p>
       <p className="text-xs text-muted-foreground">Forma de pagamento</p>
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Forma de pagamento">
@@ -74,9 +81,7 @@ export function BillingPayment({ userId, pixKey, amount, dueDate }: Props) {
               {copied ? <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
               {copied ? "Chave copiada" : "Copiar chave"}
             </Button>
-            <p className="text-xs text-muted-foreground">
-              Depois de pagar, toque em "Já efetuei o pagamento" para avisar seu treinador.
-            </p>
+            <p className="text-xs text-muted-foreground">{pixHint}</p>
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">Peça a chave PIX ao seu treinador.</p>
@@ -93,6 +98,18 @@ export function BillingPayment({ userId, pixKey, amount, dueDate }: Props) {
         ) : (
           <p className="text-xs text-muted-foreground">Peça o link de pagamento ao seu treinador.</p>
         )
+      )}
+
+      {direct && (
+        <div className="space-y-1">
+          <Button type="button" size="sm" variant="outline" className="w-full" disabled={direct.busy || direct.disabled} onClick={direct.onPay}>
+            {direct.busy
+              ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
+              : <Link2 className="mr-1.5 h-4 w-4" aria-hidden="true" />}
+            Link direto do meu plano
+          </Button>
+          <p className="text-[11px] text-muted-foreground">Abre o Mercado Pago. A confirmação é automática.</p>
+        </div>
       )}
     </div>
   );

@@ -20,6 +20,7 @@ import { chargesPollInterval, formatCents, toCents } from "@/lib/studentPlans";
 import { useMyStudentSubscription, useStudentPlanCatalog } from "@/hooks/useStudentPlans";
 import { usePlanCheckout } from "@/hooks/usePlanCheckout";
 import { fetchMyPlanQuotes, formatDay, formatDiscountBp } from "@/lib/studentAccess";
+import { PlanChargePayment } from "@/components/student/PlanChargePayment";
 import type { CatalogPlanLike } from "@/lib/serviceContract";
 
 /** Plano mostrado ao aluno, já com o preço final dele (desconto de parceria incluído). */
@@ -92,6 +93,7 @@ export function StudentPlanCard({ userId }: { userId: string | null | undefined 
   const { data: catalog = [] } = useStudentPlanCatalog(sub?.coach_id ?? null);
   const [open, setOpen] = useState(false);
   const [showPlans, setShowPlans] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const dismissKey = `student_plan_card_dismissed_${userId ?? "anon"}`;
@@ -199,18 +201,6 @@ export function StudentPlanCard({ userId }: { userId: string | null | undefined 
   // quando surgir uma nova cobrança (a chave é o id da cobrança).
   if (dismissedId === pendingPlanCharge.id) return null;
 
-  const chargePlan = (() => {
-    const slug = pendingPlanCharge.plan_slug ?? sub?.plan_slug ?? null;
-    if (!slug) return null;
-    const fromCatalog = catalog.find((p) => p.slug === slug);
-    return {
-      slug,
-      name: fromCatalog?.name ?? sub?.plan_name ?? "Plano",
-      duration_months: fromCatalog?.duration_months ?? sub?.cycle_months ?? 1,
-      kind: fromCatalog?.kind ?? "coaching",
-    };
-  })();
-
   const status = sub ? (STATUS_LABEL[sub.status] ?? STATUS_LABEL.pending) : null;
   // Aviso proativo de vencimento: só quando ainda não existe cobrança pendente
   // (senão o bloco de "Pagamento pendente" abaixo já cobre) e faltam 0-3 dias.
@@ -291,14 +281,16 @@ export function StudentPlanCard({ userId }: { userId: string | null | undefined 
       <div className="grid gap-2 mt-3">
         {pendingPlanCharge ? (
           <>
-            <Button
-              size="sm"
-              disabled={busy === "pending"}
-              onClick={() => pay({ finance_id: pendingPlanCharge.id }, "pending", chargePlan, toCents(Number(pendingPlanCharge.amount)))}
-            >
-              {busy === "pending" ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : null}
+            <Button size="sm" aria-expanded={paying} onClick={() => setPaying((v) => !v)}>
               Pagar {formatCents(toCents(Number(pendingPlanCharge.amount)))}
             </Button>
+            {paying && userId && (
+              <PlanChargePayment
+                userId={userId}
+                charge={pendingPlanCharge}
+                pixHint="Depois de pagar, avise seu treinador para ele dar a baixa."
+              />
+            )}
             {/* "Continuar checkout aberto" removido: redundante com o botão de pagar. */}
 
           </>
