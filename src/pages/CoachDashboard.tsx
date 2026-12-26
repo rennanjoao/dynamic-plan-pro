@@ -52,10 +52,17 @@ import { OrganizeStudentsDialog } from "@/components/coach/dashboard/OrganizeStu
 import { PauseStudentDialog } from "@/components/coach/dashboard/PauseStudentDialog";
 
 const SORT_STORAGE_KEY = "coach_student_sort";
+/** Painel novo, em conferência (só admin). */
+const NEXT_PANEL_KEY = "coach_panel_next";
+function readNextPanel(): boolean {
+  try { return localStorage.getItem(NEXT_PANEL_KEY) === "1"; } catch { return false; }
+}
 function readSort(): StudentListSort {
   try { return localStorage.getItem(SORT_STORAGE_KEY) === "manual" ? "manual" : "priority"; } catch { return "priority"; }
 }
 import { BusyWeekManager } from "@/components/coach/busy-week/BusyWeekManager";
+import CoachHomeTop, { CoachFilterChips } from "@/components/coach/dashboard/next/CoachHomeTop";
+import "@/components/coach/dashboard/next/coach.css";
 import { ExerciseDefaultsDialog } from "@/components/coach/ExerciseDefaultsDialog";
 
 const ProtocolBuilder = lazyWithRetry(() => import("@/components/coach/ProtocolBuilder"));
@@ -112,6 +119,22 @@ function CoachDashboardInner() {
   const [defaultsOpen, setDefaultsOpen] = useState(false);
   const [treinoSearch, setTreinoSearch] = useState("");
   const qc = useQueryClient();
+
+  const [nextOn, setNextOn] = useState(readNextPanel);
+  const { data: canSeeNext } = useQuery({
+    queryKey: ["coach-next-panel-access", coachId],
+    enabled: !!coachId,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const { data } = await supabase.rpc("has_role", { _user_id: coachId as string, _role: "admin" });
+      return !!data;
+    },
+  });
+  const showNext = !!canSeeNext && nextOn;
+  const toggleNext = () => {
+    setNextOn(!nextOn);
+    try { localStorage.setItem(NEXT_PANEL_KEY, nextOn ? "0" : "1"); } catch { /* sem armazenamento */ }
+  };
 
   const { data: coachProfile } = useQuery({
     queryKey: ["coach-profile", coachId],
@@ -311,10 +334,39 @@ function CoachDashboardInner() {
     );
   }
 
+  const priorityPanel = coachId && (
+    <PriorityQueuePanel
+      title={showNext ? "Alertas de atenção e fadiga" : undefined}
+      coachId={coachId}
+      students={allStudents}
+      onSelectStudent={(sid, source) => {
+        // Cobrança em atraso não é assunto de check-in: leva o coach
+        // direto para a aba Financeiro.
+        if (source === "payment_overdue") { setActiveTab("finances"); return; }
+        // Tanto 'fatigue' quanto 'checkin_urgent' são sobre o check-in
+        // do aluno → abre direto o mesmo painel de feedback usado na
+        // StudentRow ("Último check-in").
+        const st = allStudents.find((s) => s.id === sid);
+        if (!st) return;
+        const full = pagedStudents.find((s) => s.id === sid);
+        openFeedback(
+          full ?? ({
+            id: st.id, name: st.name, alertLevel: "ok", daysInactive: 0,
+            daysSinceLastFeedback: 0, currentWeight: null, lastFeedback: null,
+          } as any)
+        );
+      }}
+    />
+  );
+
+  // A fila do painel novo vem sem objetivo/peso; usa a linha completa quando ela está na página.
+  const withDetails = (st: StudentStatus) => pagedStudents.find((s) => s.id === st.id) ?? st;
+  const width = showNext ? "max-w-4xl epc-wide" : "max-w-4xl";
+
   return (
-    <div className="min-h-screen bg-background">
-      <header className="bg-card border-b border-border sticky top-0 z-10">
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div className={`min-h-screen bg-background${showNext ? " epc" : ""}`}>
+      <header className={`bg-card border-b border-border sticky top-0 z-10${showNext ? " epc-header backdrop-blur" : ""}`}>
+        <div className={`${width} mx-auto px-4 py-4 flex items-center justify-between gap-3 flex-wrap`}>
           <div className="flex items-center gap-4">
             <ElitePrimeLogo variant="compact" signature={ownIdentity.cref ? `CREF ${ownIdentity.cref.replace(/^CREF\s*/i, "")}` : null} className="hidden sm:flex" />
             <div>
@@ -324,7 +376,13 @@ function CoachDashboardInner() {
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {canSeeNext && (
+              <Button variant="outline" size="sm" onClick={toggleNext} className="h-9" data-testid="toggle-next-panel">
+                <span className="sm:hidden">{showNext ? "Atual" : "Novo"}</span>
+                <span className="hidden sm:inline">Painel {showNext ? "atual" : "novo"}</span>
+              </Button>
+            )}
             <CoachNotificationBell
               onOpenStudent={(sid, target) => {
                 const st = studentById(sid);
@@ -356,9 +414,9 @@ function CoachDashboardInner() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+      <main className={`${width} mx-auto px-4 py-6 space-y-6`}>
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "students" | "finances" | "treinos" | "parcerias")} className="space-y-4">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className={`grid w-full grid-cols-4${showNext ? " epc-tablist" : ""}`}>
             <TabsTrigger value="students" className="gap-1.5 text-xs sm:text-sm"><Users className="w-3.5 h-3.5" /> Alunos</TabsTrigger>
             <TabsTrigger value="finances" className="gap-1.5 text-xs sm:text-sm"><DollarSign className="w-3.5 h-3.5" /> Financeiro</TabsTrigger>
             <TabsTrigger value="treinos" className="gap-1.5 text-xs sm:text-sm"><Activity className="w-3.5 h-3.5" /> Treinos</TabsTrigger>
@@ -366,65 +424,74 @@ function CoachDashboardInner() {
           </TabsList>
 
           <TabsContent value="students" className="space-y-4">
-            {stats.awaitingReply > 0 && (
-              <div
-                data-testid="awaiting-reply-banner"
-                className="flex items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3"
-              >
-                <MessageSquareReply className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => setFilter(filter === "awaiting_reply" ? "all" : "awaiting_reply")}
-                  className="flex-1 text-left text-sm"
-                >
-                  <strong className="text-amber-800 dark:text-amber-300">
-                    {stats.awaitingReply} aluno{stats.awaitingReply > 1 ? "s" : ""} esperando sua resposta
-                  </strong>
-                  <span className="block text-xs text-muted-foreground underline-offset-2 hover:underline">
-                    {filter === "awaiting_reply" ? "Mostrando só eles, do que espera há mais tempo · ver todos" : "Ver só eles, do que espera há mais tempo"}
-                  </span>
-                </button>
-                {awaitingQueue[0] && (
-                  <Button
-                    size="sm"
-                    className="shrink-0 bg-amber-500 hover:bg-amber-600 text-white"
-                    onClick={() => openAwaitingQueue()}
-                    data-testid="awaiting-start"
-                  >
-                    Começar
-                  </Button>
-                )}
-              </div>
-            )}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <StatCard label="Total de alunos"   value={stats.total}    icon={<Users className="w-4 h-4" />}        accent="#3B82F6" />
-              <StatCard label="Em alerta crítico" value={stats.critical} icon={<AlertTriangle className="w-4 h-4" />} accent="#EF4444" />
-              <StatCard label="Precisam atenção"  value={stats.warning}  icon={<AlertTriangle className="w-4 h-4" />} accent="#F59E0B" />
-              <StatCard label="Em dia"            value={stats.ok}       icon={<CheckCircle2 className="w-4 h-4" />}  accent="#10B981" />
-            </div>
-
-            {coachId && (
-              <PriorityQueuePanel
-                coachId={coachId}
-                students={allStudents}
-                onSelectStudent={(sid, source) => {
-                  // Cobrança em atraso não é assunto de check-in: leva o coach
-                  // direto para a aba Financeiro.
-                  if (source === "payment_overdue") { setActiveTab("finances"); return; }
-                  // Tanto 'fatigue' quanto 'checkin_urgent' são sobre o check-in
-                  // do aluno → abre direto o mesmo painel de feedback usado na
-                  // StudentRow ("Último check-in").
-                  const st = allStudents.find((s) => s.id === sid);
-                  if (!st) return;
-                  const full = pagedStudents.find((s) => s.id === sid);
-                  openFeedback(
-                    full ?? ({
-                      id: st.id, name: st.name, alertLevel: "ok", daysInactive: 0,
-                      daysSinceLastFeedback: 0, currentWeight: null, lastFeedback: null,
-                    } as any)
-                  );
+            {showNext ? (
+              <CoachHomeTop
+                loading={isLoading}
+                stats={stats}
+                onFilter={(f) => {
+                  setFilter(f);
+                  document.getElementById("coach-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
                 }}
+                awaiting={awaitingQueue}
+                students={manualOrderedAll}
+                onReply={(st) => openProtocol(withDetails(st))}
+                onStart={openAwaitingQueue}
+                onOpen={(st) => openProfile(withDetails(st))}
+                onSnooze={(st) => setSettingsStudent(withDetails(st))}
+                onInvite={() => setInviteOpen(true)}
+                onBusyWeek={() => setBusyWeekOpen(true)}
+                onDefaults={() => setDefaultsOpen(true)}
+                canInvite={!!coachId}
+                priority={priorityPanel}
               />
+            ) : (
+              <>
+                {stats.awaitingReply > 0 && (
+                  <div
+                    data-testid="awaiting-reply-banner"
+                    className="flex items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3"
+                  >
+                    <MessageSquareReply className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => setFilter(filter === "awaiting_reply" ? "all" : "awaiting_reply")}
+                      className="flex-1 text-left text-sm"
+                    >
+                      <strong className="text-amber-800 dark:text-amber-300">
+                        {stats.awaitingReply} aluno{stats.awaitingReply > 1 ? "s" : ""} esperando sua resposta
+                      </strong>
+                      <span className="block text-xs text-muted-foreground underline-offset-2 hover:underline">
+                        {filter === "awaiting_reply" ? "Mostrando só eles, do que espera há mais tempo · ver todos" : "Ver só eles, do que espera há mais tempo"}
+                      </span>
+                    </button>
+                    {awaitingQueue[0] && (
+                      <Button
+                        size="sm"
+                        className="shrink-0 bg-amber-500 hover:bg-amber-600 text-white"
+                        onClick={() => openAwaitingQueue()}
+                        data-testid="awaiting-start"
+                      >
+                        Começar
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <StatCard label="Total de alunos"   value={stats.total}    icon={<Users className="w-4 h-4" />}        accent="#3B82F6" />
+                  <StatCard label="Em alerta crítico" value={stats.critical} icon={<AlertTriangle className="w-4 h-4" />} accent="#EF4444" />
+                  <StatCard label="Precisam atenção"  value={stats.warning}  icon={<AlertTriangle className="w-4 h-4" />} accent="#F59E0B" />
+                  <StatCard label="Em dia"            value={stats.ok}       icon={<CheckCircle2 className="w-4 h-4" />}  accent="#10B981" />
+                </div>
+
+                {priorityPanel}
+              </>
+            )}
+
+            {showNext && (
+              <div id="coach-list" className="epc-list-head">
+                <h2>Todos os alunos</h2>
+                <CoachFilterChips stats={stats} filter={filter} loading={isLoading} onFilter={setFilter} />
+              </div>
             )}
 
             <div className="flex gap-3 flex-wrap">
@@ -432,7 +499,7 @@ function CoachDashboardInner() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar aluno..." className="pl-8 h-9 text-sm" />
               </div>
-              <Select value={filter} onValueChange={(v) => setFilter(v as StudentListFilter)}>
+              {!showNext && <Select value={filter} onValueChange={(v) => setFilter(v as StudentListFilter)}>
                 <SelectTrigger className="w-44 h-9 text-sm" data-testid="student-filter">
                   <Filter className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
                   <SelectValue placeholder="Filtrar" />
@@ -446,7 +513,7 @@ function CoachDashboardInner() {
                   <SelectItem value="ok">Em dia</SelectItem>
                   <SelectItem value="paused">Pausados{stats.paused ? ` (${stats.paused})` : ""}</SelectItem>
                 </SelectContent>
-              </Select>
+              </Select>}
               <Select value={sort} onValueChange={(v) => setSort(v as StudentListSort)}>
                 <SelectTrigger className="w-40 h-9 text-sm" aria-label="Ordem da lista">
                   <ArrowUpDown className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
@@ -461,9 +528,9 @@ function CoachDashboardInner() {
                 <GripVertical className="w-4 h-4" /> Organizar
               </Button>
               <BadgeLegend />
-              <Button size="sm" onClick={() => setInviteOpen(true)} className="h-9 gap-1.5" disabled={!coachId}>
+              {!showNext && <Button size="sm" onClick={() => setInviteOpen(true)} className="h-9 gap-1.5" disabled={!coachId}>
                 <UserPlus className="w-4 h-4" /> Convidar
-              </Button>
+              </Button>}
               <Button
                 size="sm"
                 variant="outline"
@@ -490,7 +557,7 @@ function CoachDashboardInner() {
                 )}
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className={showNext ? "epc-list" : "space-y-2"}>
                 {pagedStudents.map((s) => (
                   <StudentRow key={s.id} student={s}
                     onOpenProfile={openProfile}

@@ -1,0 +1,76 @@
+/*
+ * Novo painel do Coach. Tudo escopado em .epc: troca as cores do tema só dentro
+ * do painel (diálogos abrem fora e seguem como estão).
+ */
+.epc {
+  --background: 240 5% 7.5%;
+  --card: 240 5% 11%;
+  --border: 240 4% 17%;
+  --input: 240 4% 19%;
+  --primary: 40 60% 71%;
+  --primary-foreground: 42 56% 7%;
+  --ring: 40 60% 71%;
+  --muted: 240 5% 14%;
+  --muted-foreground: 40 4% 58%;
+  --radius: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.epc header.epc-header { background: hsl(240 5% 7.5% / 0.92); }
+.epc .epc-wide { max-width: 72rem; }
+.epc .epc-tablist { height: auto; padding: 4px; border: 1px solid hsl(var(--border)); background: transparent; border-radius: 14px; }
+.epc .epc-tablist [role="tab"] { min-height: 36px; border-radius: 10px; }
+.epc .epc-tablist [role="tab"][data-state="active"] { background: hsl(240 5% 16%); color: hsl(var(--primary)); box-shadow: inset 0 1px 0 rgba(252, 251, 248, 0.07); }
+
+/* Lista: linhas calmas, separadas por fio. O estado já aparece no selo e no texto. */
+.epc .epc-list-head { display: flex; flex-direction: column; gap: 12px; margin-top: 28px; scroll-margin-top: 96px; }
+.epc .epc-list-head h2 { font-size: 24px; line-height: 1; font-weight: 600; }
+.epc .epc-list { border-top: 1px solid hsl(var(--border)); }
+.epc .epc-list > [data-testid^="student-row-"] { border-width: 0 0 1px; border-style: solid; border-color: hsl(var(--border)); border-radius: 0; background: transparent; padding-left: 4px; padding-right: 4px; }
+.epc .epc-list > [data-testid^="student-row-"] button { text-align: left; }
+.epc .epc-list [data-testid="row-reply-button"] { background: #e2c48a; color: #1c1608; }
+
+/* Filtros */
+.epc-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.epc-chips button { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid hsl(var(--border)); border-radius: 999px; font-size: 13px; color: hsl(var(--muted-foreground)); transition: background 0.15s ease, color 0.15s ease; }
+.epc-chips button[aria-pressed="true"] { border-color: transparent; background: hsl(var(--foreground)); color: hsl(var(--background)); font-weight: 600; }
+.epc-chips b { font-weight: 700; }
+
+/* Fila de hoje e atalhos */
+.epc-cols { display: grid; gap: 14px; align-items: start; }
+@media (max-width: 420px) { .epc .epc-tablist [role="tab"] svg { display: none; } }
+@media (min-width: 1024px) { .epc-cols { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); } }
+.epc-plate {
+  position: relative;
+  padding: 16px 16px 6px;
+  border: 1px solid rgba(226, 196, 138, 0.22);
+  border-radius: 20px;
+  background: radial-gradient(90% 60% at 90% 0%, rgba(226, 196, 138, 0.11), transparent 70%), linear-gradient(180deg, #242428, #1b1b1e 55%);
+  box-shadow: inset 0 1px 0 rgba(252, 251, 248, 0.07), 0 24px 44px -26px rgba(0, 0, 0, 0.95);
+}
+.epc-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.epc .epc-head h2 { font-size: 30px; line-height: 1; font-weight: 600; }
+.epc-head p { margin-top: 4px; font-size: 13px; color: hsl(var(--muted-foreground)); }
+.epc-start { min-height: 38px; padding: 0 18px; border-radius: 12px; background: linear-gradient(180deg, #ecd2a0, #e2c48a 55%, #d4b376); color: #1c1608; font-size: 14px; font-weight: 600; }
+.epc-plate ul { margin: 0; padding: 0; list-style: none; }
+.epc-plate li { display: flex; align-items: center; gap: 12px; min-height: 62px; border-top: 1px solid rgba(252, 251, 248, 0.08); }
+.epc-face { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid rgba(226, 196, 138, 0.4); color: #e2c48a; font-size: 12px; font-weight: 600; }
+.epc-who { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 0; text-align: left; }
+.epc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+.epc-reason { font-size: 12.5px; color: hsl(var(--muted-foreground)); }
+.epc-reason.is-reply { color: #e2c48a; }
+.epc-reason.is-late { color: #eda9b7; }
+.epc-action { flex: none; min-height: 34px; padding: 0 14px; border: 1px solid rgba(252, 251, 248, 0.14); border-radius: 10px; font-size: 13px; font-weight: 600; }
+.epc-action.is-main { border-color: transparent; background: #e2c48a; color: #1c1608; }
+.epc-plate li.epc-more { min-height: 42px; }
+.epc-more button { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: hsl(var(--muted-foreground)); }
+.epc-empty { padding: 14px 0 18px; border-top: 1px solid rgba(252, 251, 248, 0.08); font-size: 14px; color: hsl(var(--muted-foreground)); }
+.epc-loading { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
+.epc-loading span { height: 48px; border-radius: 12px; background: rgba(252, 251, 248, 0.06); }
+
+.epc-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.epc-shortcuts { display: flex; flex-direction: column; border-top: 1px solid hsl(var(--border)); }
+.epc-shortcuts button { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 4px; border-bottom: 1px solid hsl(var(--border)); text-align: left; font-size: 14px; }
+.epc-shortcuts button span { flex: 1; }
+.epc-shortcuts svg:first-child { color: hsl(var(--primary)); }
+.epc-shortcuts svg:last-child { color: hsl(var(--muted-foreground)); }
+.epc button:focus-visible { outline: 2px solid #e2c48a; outline-offset: 2px; }

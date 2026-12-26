@@ -33,6 +33,8 @@ interface QueueRow {
 }
 
 interface Props {
+  /** Título do cartão. */
+  title?: string;
   coachId: string;
   students: StudentLite[];
   onSelectStudent?: (studentId: string, source: QueueSource) => void;
@@ -57,7 +59,7 @@ function readDismissed(coachId: string): string[] {
   }
 }
 
-export function PriorityQueuePanel({ coachId, students, onSelectStudent }: Props) {
+export function PriorityQueuePanel({ coachId, students, onSelectStudent, title = "Fila de prioridade do dia" }: Props) {
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -117,7 +119,7 @@ export function PriorityQueuePanel({ coachId, students, onSelectStudent }: Props
     <div className="rounded-xl border border-border bg-card overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
         <ListChecks className="w-4 h-4 text-primary" />
-        <p className="text-sm font-bold text-foreground">Fila de prioridade do dia</p>
+        <p className="text-sm font-bold text-foreground">{title}</p>
         <span className="text-xs text-muted-foreground ml-auto">{rows.length}</span>
         {hiddenCount > 0 && (
           <button
