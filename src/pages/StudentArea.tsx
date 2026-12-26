@@ -39,7 +39,7 @@ import { useFirstProtocolOpenedAt } from "@/hooks/useFirstProtocolOpenedAt";
 import { useTutorialFromUrl } from "@/hooks/useTutorialFromUrl";
 import WhatsNewHistoryLink from "@/components/student/WhatsNewHistoryLink";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { BillingPayment } from "@/components/student/BillingPayment";
+import { PlanChargePayment, type OpenCharge } from "@/components/student/PlanChargePayment";
 import StudentHomeNext from "@/components/student/home/StudentHomeNext";
 import { StudentPlanCard } from "@/components/student/StudentPlanCard";
 import { usePartnerProfile } from "@/hooks/usePartnerships";
@@ -404,6 +404,7 @@ export default function StudentArea() {
         return {
           id: finance.id, financeId: finance.id, coachId: coachLink.coachId, amount: finance.amount, dueDate: finance.due_date, diffDays,
           pixKey: coachLink.pix_key?.trim() || null,
+          charge: finance as unknown as OpenCharge,
         };
       }
       return null;
@@ -588,7 +589,7 @@ export default function StudentArea() {
               : billingAlert.diffDays === 0 ? "Mensalidade vence hoje!"
               : `Mensalidade vence em ${billingAlert.diffDays} dias`}
           </h3>
-          <BillingPayment userId={userId} pixKey={billingAlert.pixKey} amount={Number(billingAlert.amount)} dueDate={billingAlert.dueDate} />
+          <PlanChargePayment userId={userId} charge={billingAlert.charge} pixKey={billingAlert.pixKey} preview={!!previewAs} />
           <div className="pt-2">
             <Button size="sm" variant="ghost" onClick={dismissBillingAlert} disabled={notifyingCoach || !!previewAs} className="h-8 px-2 text-xs text-muted-foreground">
               Já efetuei o pagamento / Ocultar
