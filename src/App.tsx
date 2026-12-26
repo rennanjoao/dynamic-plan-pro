@@ -25,6 +25,7 @@ const AdminLogin   = lazyWithRetry(() => import("./pages/AdminLogin"));
 const Auth         = lazyWithRetry(() => import("./pages/Auth"));
 const ResetPassword= lazyWithRetry(() => import("./pages/ResetPassword"));
 const StudentArea  = lazyWithRetry(() => import("./pages/StudentArea"));
+const PreviewDashboard = lazyWithRetry(() => import("./pages/PreviewDashboard"));
 const NotFound     = lazyWithRetry(() => import("./pages/NotFound"));
 
 const CoachDashboard   = lazyWithRetry(() => import("./pages/CoachDashboard"));
@@ -125,6 +126,9 @@ const App = () => {
 
               {/* Admin */}
               <Route path="/admin" element={<ErrorBoundary label="Erro na área administrativa. Recarregue."><AdminGuard><Admin /></AdminGuard></ErrorBoundary>} />
+
+              {/* Prévia isolada do novo dashboard: só admin, só dados fictícios */}
+              <Route path="/preview-dashboard" element={<ErrorBoundary label="Erro na prévia. Recarregue."><AdminGuard><PreviewDashboard /></AdminGuard></ErrorBoundary>} />
 
               <Route path="*" element={<NotFound />} />
             </Routes>
