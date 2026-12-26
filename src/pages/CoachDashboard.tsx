@@ -32,7 +32,6 @@ import {
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { ThemeToggle } from "@/components/ThemeToggle";
 
 // Subcomponentes extraídos
 import { StatCard, useCoachId } from "@/components/coach/dashboard/dashboardUtils";
@@ -335,7 +334,6 @@ function CoachDashboardInner() {
               }}
             />
             <PrivacyToggle />
-            <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={handleLogout} className="text-muted-foreground hover:text-destructive h-9">
               <LogOut className="w-4 h-4 mr-1.5" /> Sair
             </Button>
