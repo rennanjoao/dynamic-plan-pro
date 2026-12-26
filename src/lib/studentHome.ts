@@ -65,3 +65,54 @@ export function readSeenGuidelines(userId: string): string | null {
 export function saveSeenGuidelines(userId: string, signature: string): void {
   try { localStorage.setItem(seenKey(userId), signature); } catch { /* sem armazenamento: o destaque volta */ }
 }
+
+/** Segunda-feira, à meia-noite, da semana de `now`. */
+export function weekStart(now: Date = new Date()): Date {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+
+/** Os sete dias (segunda a domingo) da semana de `now`. */
+export function weekDates(now: Date = new Date()): Date[] {
+  const start = weekStart(now);
+  return Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+}
+
+/** Dias com treino em cada uma das últimas `weeks` semanas; a última é a atual. */
+export function weeklyTrainingCounts(dates: string[], now: Date = new Date(), weeks = 4): number[] {
+  const counts = Array.from({ length: weeks }, () => 0);
+  const current = weekStart(now).getTime();
+  for (const key of new Set(dates.map((d) => localDateKey(d)).filter(Boolean))) {
+    const [y, m, d] = key.split("-").map(Number);
+    const ago = Math.round((current - weekStart(new Date(y, m - 1, d)).getTime()) / (7 * 86_400_000));
+    if (ago >= 0 && ago < weeks) counts[weeks - 1 - ago] += 1;
+  }
+  return counts;
+}
+
+type HomeMeal = { name?: unknown; time?: unknown; day_type?: unknown };
+
+/**
+ * Próxima refeição de hoje com horário marcado, ou null. Só considera as
+ * refeições do tipo do dia (treino ou descanso), como a tela de dieta.
+ */
+export function nextMeal(
+  meals: unknown,
+  dayType: "training" | "rest",
+  now: Date = new Date(),
+): { name: string; time: string } | null {
+  const clock = now.getHours() * 60 + now.getMinutes();
+  let best: { name: string; time: string; at: number } | null = null;
+  for (const meal of (Array.isArray(meals) ? meals : []) as HomeMeal[]) {
+    if ((meal?.day_type === "training" || meal?.day_type === "rest") && meal.day_type !== dayType) continue;
+    const name = typeof meal?.name === "string" ? meal.name.trim() : "";
+    const time = typeof meal?.time === "string" ? meal.time.trim() : "";
+    const m = time.match(/^(\d{1,2}):(\d{2})$/);
+    if (!name || !m || Number(m[1]) > 23 || Number(m[2]) > 59) continue;
+    const at = Number(m[1]) * 60 + Number(m[2]);
+    if (at >= clock && (!best || at < best.at)) best = { name, time, at };
+  }
+  return best && { name: best.name, time: best.time };
+}
