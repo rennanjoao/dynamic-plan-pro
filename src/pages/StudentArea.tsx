@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Apple, Dumbbell, Pill, TrendingUp, CheckCircle2,
-  AlertCircle, Copy, Check, X, LogOut, Sparkles,
+  AlertCircle, X, LogOut, Sparkles,
   ShoppingCart, FileEdit, Flame, User, Moon,
   ChevronDown, Heart, Eye,
 } from "lucide-react";
@@ -39,10 +39,9 @@ import { useFirstProtocolOpenedAt } from "@/hooks/useFirstProtocolOpenedAt";
 import { useTutorialFromUrl } from "@/hooks/useTutorialFromUrl";
 import WhatsNewHistoryLink from "@/components/student/WhatsNewHistoryLink";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { buildPixBrCode } from "@/lib/pixBrCode";
+import { BillingPayment } from "@/components/student/BillingPayment";
 import { StudentPlanCard } from "@/components/student/StudentPlanCard";
 import { usePartnerProfile } from "@/hooks/usePartnerships";
-import QRCode from "qrcode";
 import { formatDatePtBR } from "@/lib/formatDate";
 
 import { localDateKey, parseDateOnly } from "@/lib/dateOnly";
@@ -188,7 +187,6 @@ export default function StudentArea() {
   const { data: partnerProfile } = usePartnerProfile(userId);
   useWakeLock();
   
-  const [copiedPix, setCopiedPix] = useState(false);
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
   const [notifyingCoach, setNotifyingCoach] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
@@ -390,9 +388,7 @@ export default function StudentArea() {
       if (diffDays <= alertThreshold) {
         return {
           id: finance.id, financeId: finance.id, coachId: coachLink.coachId, amount: finance.amount, dueDate: finance.due_date, diffDays,
-          pixKey: coachLink.pix_key || "Chave PIX não informada pelo treinador.",
-          pixHolderName: (coachLink as any).pix_holder_name || coachLink.full_name || "RECEBEDOR",
-          pixCity: (coachLink as any).pix_city || "BRASIL", hasPix: !!coachLink.pix_key,
+          pixKey: coachLink.pix_key?.trim() || null,
         };
       }
       return null;
@@ -470,28 +466,6 @@ export default function StudentArea() {
     } finally {
       setNotifyingCoach(false);
     }
-  };
-
-  const copyPix = (key: string) => { navigator.clipboard.writeText(key); setCopiedPix(true); setTimeout(() => setCopiedPix(false), 2000); };
-  const [pixQrDataUrl, setPixQrDataUrl] = useState<string | null>(null);
-  const [copiedBrcode, setCopiedBrcode] = useState(false);
-  
-  useEffect(() => {
-    if (!billingAlert || !billingAlert.hasPix) { setPixQrDataUrl(null); return; }
-    try {
-      const brcode = buildPixBrCode({
-        pixKey: billingAlert.pixKey, amount: Number(billingAlert.amount) > 0 ? Number(billingAlert.amount) : undefined, merchantName: billingAlert.pixHolderName, merchantCity: billingAlert.pixCity, txId: String(billingAlert.financeId).slice(0, 25),
-      });
-      QRCode.toDataURL(brcode, { margin: 1, width: 220, errorCorrectionLevel: "M" }).then((url) => setPixQrDataUrl(url)).catch(() => setPixQrDataUrl(null));
-    } catch { setPixQrDataUrl(null); }
-  }, [billingAlert]);
-
-  const copyBrcode = () => {
-    if (!billingAlert?.hasPix) return;
-    const brcode = buildPixBrCode({
-      pixKey: billingAlert.pixKey, amount: Number(billingAlert.amount) > 0 ? Number(billingAlert.amount) : undefined, merchantName: billingAlert.pixHolderName, merchantCity: billingAlert.pixCity, txId: String(billingAlert.financeId).slice(0, 25),
-    });
-    navigator.clipboard.writeText(brcode); setCopiedBrcode(true); setTimeout(() => setCopiedBrcode(false), 2000);
   };
 
   const handleLogout = async () => {
@@ -700,8 +674,9 @@ export default function StudentArea() {
                     : billingAlert.diffDays === 0 ? "Mensalidade vence hoje!"
                     : `Mensalidade vence em ${billingAlert.diffDays} dias`}
                 </h3>
+                <BillingPayment userId={userId} pixKey={billingAlert.pixKey} amount={Number(billingAlert.amount)} dueDate={billingAlert.dueDate} />
                 <div className="pt-2">
-                  <Button size="sm" onClick={dismissBillingAlert} disabled={notifyingCoach || !!previewAs} className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs h-8">
+                  <Button size="sm" variant="ghost" onClick={dismissBillingAlert} disabled={notifyingCoach || !!previewAs} className="h-8 px-2 text-xs text-muted-foreground">
                     Já efetuei o pagamento / Ocultar
                   </Button>
                 </div>
